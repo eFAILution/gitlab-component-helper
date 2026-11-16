@@ -12,6 +12,7 @@ import { ValidationProvider } from './providers/validationProvider';
 import { registerFixAllProvider } from './providers/fixAllProvider';
 import { registerComponentStatusBar } from './providers/componentStatusBar';
 import { registerComponentCodeLens } from './providers/componentCodeLensProvider';
+import { ShellCheckProvider } from './providers/shellCheckProvider';
 import { isGitLabCIFile, invalidateFileGlobsCache } from './utils/gitlabCiFileMatcher';
 import { setRuntime } from './core/runtime';
 import { createVscodeConfig } from './adapters/vscode/config';
@@ -185,6 +186,7 @@ export function activate(context: vscode.ExtensionContext): void {
     registerComponentStatusBar(context);
     registerComponentCodeLens(context);
     registerCiFileTracking(context, validationProvider, logger);
+    new ShellCheckProvider(context);
 
     whenFirstCiFileAppears(context, () => {
       logger.debug('[Extension] First GitLab CI file seen, loading the component cache', 'Extension');
