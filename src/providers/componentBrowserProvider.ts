@@ -153,7 +153,8 @@ export class ComponentBrowserProvider implements vscode.Disposable {
         return handleSetAlwaysUseLatest(message, this.logger);
       case 'fetchVersions': {
         const ref = readComponentRef({ ...message, name: message.componentName });
-        return ref && this.handleFetchVersions(ref);
+        const generation = typeof message.generation === 'number' ? message.generation : undefined;
+        return ref && this.handleFetchVersions(ref, generation);
       }
     }
   }
@@ -262,7 +263,7 @@ export class ComponentBrowserProvider implements vscode.Disposable {
     await this.details.open(component);
   }
 
-  private async handleFetchVersions(ref: ComponentRef): Promise<void> {
+  private async handleFetchVersions(ref: ComponentRef, generation?: number): Promise<void> {
     const matches = (c: { name: string; sourcePath: string; gitlabInstance: string }) =>
       c.name === ref.name && c.sourcePath === ref.sourcePath && c.gitlabInstance === ref.gitlabInstance;
 
@@ -281,6 +282,7 @@ export class ComponentBrowserProvider implements vscode.Disposable {
       const defaultVersion = chooseComponentVersion(versions, updated, readVersionPreferences(), updated.version || 'latest');
       this.post({
         command: 'versionsLoaded',
+        generation,
         componentName: ref.name,
         sourcePath: ref.sourcePath,
         gitlabInstance: ref.gitlabInstance,
@@ -292,6 +294,7 @@ export class ComponentBrowserProvider implements vscode.Disposable {
       this.logger.error(`[ComponentBrowser] Error fetching versions for ${ref.name}: ${error}`, 'ComponentBrowser');
       this.post({
         command: 'versionsError',
+        generation,
         componentName: ref.name,
         sourcePath: ref.sourcePath,
         gitlabInstance: ref.gitlabInstance,

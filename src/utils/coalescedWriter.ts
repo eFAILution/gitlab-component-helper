@@ -1,8 +1,10 @@
+import { Logger } from './logger';
+
 /** A write that can be requested often and runs rarely. */
 export interface CoalescedWriter {
   /** Ask for a write. Calls inside the delay share the one write that fires when the delay ends. */
   schedule(): void;
-  /** Run a pending write now. Resolves at once when nothing is pending. */
+  /** Run a pending write now, and wait for one already running. Resolves at once when neither exists. */
   flush(): Promise<void>;
   /** Drop a pending write without running it. */
   cancel(): void;
@@ -18,21 +20,35 @@ export interface CoalescedWriter {
  */
 export function createCoalescedWriter(write: () => Promise<void>, delayMs: number): CoalescedWriter {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let inFlight: Promise<void> | undefined;
 
-  const run = async (): Promise<void> => {
+  const run = (): Promise<void> => {
     timer = undefined;
-    await write();
+    const current = write().finally(() => {
+      if (inFlight === current) inFlight = undefined;
+    });
+    inFlight = current;
+    return current;
+  };
+
+  const runFromTimer = (): void => {
+    run().catch((error: unknown) => {
+      Logger.getInstance().error(`[CoalescedWriter] Scheduled write failed: ${error}`, 'CoalescedWriter');
+    });
   };
 
   return {
     schedule: () => {
       if (timer !== undefined) return;
-      timer = setTimeout(() => void run(), delayMs);
+      timer = setTimeout(runFromTimer, delayMs);
     },
     flush: async () => {
-      if (timer === undefined) return;
-      clearTimeout(timer);
-      await run();
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        await run();
+        return;
+      }
+      await inFlight;
     },
     cancel: () => {
       if (timer === undefined) return;

@@ -6,6 +6,8 @@
 import * as vscode from 'vscode';
 import { isGitLabCIFile } from '../utils/gitlabCiFileMatcher';
 import { splitDocumentLines } from '../core/validation/findings';
+import { findOpenDocument } from '../commands/openDocumentGuard';
+import { isLineInRange } from './hoverActions';
 import { readDiagnosticMetadata } from './validationMetadata';
 import { scanComponentIncludes, summarizeIncludeLine, type ComponentIncludeLine, type DiagnosticFact, type IncludeLineSummary } from './componentIncludeScan';
 
@@ -72,16 +74,20 @@ class ComponentCodeLensProvider implements vscode.CodeLensProvider {
   }
 }
 
-async function revealLine(uri: vscode.Uri, line: number): Promise<void> {
-  const document = await vscode.workspace.openTextDocument(uri);
+async function revealLine(uri: unknown, line: number): Promise<boolean> {
+  const document = findOpenDocument(uri);
+  if (!document || !isLineInRange(line, document.lineCount)) return false;
   const editor = await vscode.window.showTextDocument(document);
   const position = new vscode.Position(line, 0);
   editor.selection = new vscode.Selection(position, position);
+  return true;
 }
 
-async function replaceRange(uri: vscode.Uri, range: { line: number; startCol: number; endCol: number }, newText: string): Promise<void> {
+async function replaceRange(uri: unknown, range: { line: number; startCol: number; endCol: number }, newText: string): Promise<void> {
+  const document = findOpenDocument(uri);
+  if (!document || typeof newText !== 'string' || !isLineInRange(range?.line, document.lineCount)) return;
   const edit = new vscode.WorkspaceEdit();
-  edit.replace(uri, new vscode.Range(range.line, range.startCol, range.line, range.endCol), newText);
+  edit.replace(document.uri, new vscode.Range(range.line, range.startCol, range.line, range.endCol), newText);
   await vscode.workspace.applyEdit(edit);
 }
 
@@ -94,12 +100,12 @@ export function registerComponentCodeLens(context: vscode.ExtensionContext): voi
       if (event.affectsConfiguration(`${CONFIG_SECTION}.${CODE_LENS_SETTING}`)) provider.refresh();
     }),
     vscode.commands.registerCommand(APPLY_EDIT_COMMAND, replaceRange),
-    vscode.commands.registerCommand(FIX_INPUTS_COMMAND, async (uri: vscode.Uri, line: number) => {
-      await revealLine(uri, line);
+    vscode.commands.registerCommand(FIX_INPUTS_COMMAND, async (uri: unknown, line: number) => {
+      if (!(await revealLine(uri, line))) return;
       await vscode.commands.executeCommand('editor.action.quickFix');
     }),
-    vscode.commands.registerCommand(DETAILS_COMMAND, async (uri: vscode.Uri, line: number) => {
-      await revealLine(uri, line);
+    vscode.commands.registerCommand(DETAILS_COMMAND, async (uri: unknown, line: number) => {
+      if (!(await revealLine(uri, line))) return;
       await vscode.commands.executeCommand('editor.action.showHover');
     })
   );

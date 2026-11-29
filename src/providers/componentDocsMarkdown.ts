@@ -3,13 +3,14 @@
  * compact input list. Pure, so both surfaces and the unit suite use the same output.
  */
 
+import { neutralizeCommandLinks } from '../utils/markdownSanitize';
 import type { ComponentParameter, ParameterDefault } from '../types/git-component';
 
 const DEFAULT_INPUT_TYPE = 'string';
 
 /** Collapse a multi-line description onto one line so an input stays on one row. */
 function singleLine(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
+  return neutralizeCommandLinks(text.replace(/\s+/g, ' ').trim());
 }
 
 /** `= \`value\`` for a declared default, rendered the way YAML shows it. */
@@ -47,7 +48,7 @@ export function buildComponentDocsMarkdown(source: {
   description?: string;
   parameters?: readonly ComponentParameter[];
 }): string {
-  const description = (source.description ?? '').trim();
+  const description = neutralizeCommandLinks((source.description ?? '').trim());
   const inputs = buildInputListMarkdown(source.parameters);
   return [description, inputs].filter(Boolean).join('\n\n');
 }

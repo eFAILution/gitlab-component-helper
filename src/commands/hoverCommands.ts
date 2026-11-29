@@ -3,9 +3,16 @@ import { getComponentService } from '../services/component';
 import type { ComponentCacheManager } from '../services/cache/componentCacheManager';
 import type { ComponentBrowserProvider } from '../providers/componentBrowserProvider';
 import type { DetachableComponent } from '../providers/componentDetailsPanel';
-import { buildVersionBumpEdit, parseHoverTarget, type HoverTarget } from '../providers/hoverActions';
+import {
+  buildVersionBumpEdit,
+  isKnownVersion,
+  isLineInRange,
+  parseHoverTarget,
+  type HoverTarget,
+} from '../providers/hoverActions';
+import { findOpenDocument } from './openDocumentGuard';
 import { DETACH_HOVER_COMMAND, UPDATE_COMPONENT_VERSION_COMMAND } from '../providers/hoverContentBuilder';
-import { loadComponentForDetails } from '../providers/hoverComponentLookup';
+import { findHoverComponent, loadComponentForDetails } from '../providers/hoverComponentLookup';
 import type { GitLabYamlFragment } from '../types/gitlab-catalog';
 import { Logger } from '../utils/logger';
 
@@ -70,23 +77,27 @@ async function enrichComponent(component: DetachableComponent, cacheManager: Com
   }
 }
 
+/** The editor showing `document`, or a freshly opened one when none is visible (never just the active editor). */
+async function editorForDocument(document: vscode.TextDocument): Promise<vscode.TextEditor> {
+  const key = document.uri.toString();
+  const visible = vscode.window.visibleTextEditors.find((editor) => editor.document.uri.toString() === key);
+  return visible ?? vscode.window.showTextDocument(document, { preserveFocus: true });
+}
+
 async function detachHover(
   target: HoverTarget | null,
   cacheManager: ComponentCacheManager,
   getBrowser: () => ComponentBrowserProvider,
 ): Promise<void> {
-  const found = target && (await loadComponentForDetails(target.documentUri, target.line));
-  if (!target || !found) {
+  const document = target && findOpenDocument(target.documentUri);
+  const found = target && document && (await loadComponentForDetails(target.documentUri, target.line));
+  if (!target || !document || !found) {
     vscode.window.showErrorMessage('No component data available to detach');
     return;
   }
   logger.info(`[Extension] Detaching hover for component: ${found.name}`, 'Extension');
 
-  const originalEditor = vscode.window.activeTextEditor;
-  if (!originalEditor) {
-    vscode.window.showErrorMessage('No active editor found to work with');
-    return;
-  }
+  const originalEditor = await editorForDocument(document);
 
   // Insert from the panel edits the hovered include in place, so carry where it is.
   const hoverContext = { documentUri: target.documentUri, position: { line: target.line, character: 0 } };
@@ -99,12 +110,18 @@ async function detachHover(
   }, PANEL_FOCUS_DELAY_MS);
 }
 
+/**
+ * Bump the pinned version on a hovered include. The arguments come from a link in rendered markdown, so nothing is
+ * trusted: the document must be open, the line must be a component include, and the version must already be cached.
+ */
 async function updateComponentVersion(documentUri: unknown, line: unknown, newVersion: unknown): Promise<void> {
   const target = parseHoverTarget(documentUri, line);
-  if (!target || typeof newVersion !== 'string') return;
+  const document = target && findOpenDocument(target.documentUri);
+  if (!target || !document || typeof newVersion !== 'string') return;
+  if (!isLineInRange(target.line, document.lineCount)) return;
 
-  const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(target.documentUri));
-  if (target.line >= document.lineCount) return;
+  const lookup = await findHoverComponent(document, target.line);
+  if (!lookup || !isKnownVersion(newVersion, lookup.availableVersions)) return;
 
   const edit = buildVersionBumpEdit(document.lineAt(target.line).text, target.line, newVersion);
   if (!edit) {

@@ -65,4 +65,36 @@ suite('createCoalescedWriter', () => {
 
     assert.equal(writes, 0);
   });
+
+  test('flush waits for a write the timer already started', async () => {
+    let finish: () => void = () => undefined;
+    let done = false;
+    const writer = createCoalescedWriter(
+      () => new Promise<void>((resolve) => { finish = () => { done = true; resolve(); }; }),
+      DELAY_MS,
+    );
+
+    writer.schedule();
+    mock.timers.tick(DELAY_MS);
+    const flushed = writer.flush();
+    assert.equal(done, false);
+    finish();
+    await flushed;
+    assert.equal(done, true);
+  });
+
+  test('a failing timer write is caught instead of left unhandled', async () => {
+    const unhandled: unknown[] = [];
+    const listener = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', listener);
+    try {
+      const writer = createCoalescedWriter(async () => { throw new Error('disk full'); }, DELAY_MS);
+      writer.schedule();
+      mock.timers.tick(DELAY_MS);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.deepEqual(unhandled, []);
+    } finally {
+      process.off('unhandledRejection', listener);
+    }
+  });
 });

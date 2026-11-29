@@ -23,6 +23,8 @@ export interface HoverComponentLookup {
   component: Component;
   /** Latest stable semver, only when the versions are already cached. */
   latestVersion?: string;
+  /** Every cached ref for the component, when known. */
+  availableVersions?: readonly string[];
 }
 
 function warmInBackground(task: Promise<unknown>, what: string): void {
@@ -55,6 +57,8 @@ export async function findHoverComponent(
   if (!identity) return null;
 
   const cacheManager = getComponentCacheManager();
+  // The stored cache loads lazily; without this the first hover after startup would see an empty cache.
+  await cacheManager.ensureLoaded();
   const hit = pickHoverCacheEntry(cacheManager.peekCache().components, identity);
   if (!hit) {
     warmInBackground(detectIncludeComponent(document, position), 'component fetch');
@@ -67,6 +71,7 @@ export async function findHoverComponent(
   return {
     component: cachedToHoverComponent(hit.entry, identity, resolved.url),
     latestVersion: latestStableForPin(identity.version, hit.availableVersions),
+    availableVersions: hit.availableVersions,
   };
 }
 

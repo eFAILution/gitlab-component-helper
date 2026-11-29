@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import { countFixes, planFixes, type FixableItem, type FixPlanOptions } from '../core/validation/fixPlan';
 import { splitDocumentLines } from '../core/validation/findings';
 import { DIAGNOSTIC_SOURCE } from './findingToDiagnostic';
+import { publishedDiagnosticsVersions, selectFreshItems } from './diagnosticsVersions';
 import { readDiagnosticMetadata } from './validationMetadata';
 
 /** Fixes that never change a version, so they are safe to run on save. */
@@ -29,7 +30,8 @@ export function buildFixAllEdit(
   document: vscode.TextDocument,
   options: FixPlanOptions
 ): { edit: vscode.WorkspaceEdit; fixCount: number } | undefined {
-  const items = fixableItemsOf(document);
+  // Diagnostic ranges are only valid for the text they were computed from.
+  const items = selectFreshItems(fixableItemsOf(document), publishedDiagnosticsVersions, document.uri.toString(), document.version);
   const fixCount = countFixes(items, options);
   if (fixCount === 0) return undefined;
 

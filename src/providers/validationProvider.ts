@@ -18,6 +18,7 @@ import {
     outdatedRefRange,
     type VersionCheckInput,
 } from '../core/validation/versionFindings';
+import { publishedDiagnosticsVersions, versionSetKey } from './diagnosticsVersions';
 import { buildVersionLookup, findComponentInCache, parseComponentRef } from '../core/validation/componentLookup';
 
 export class ValidationProvider implements vscode.CodeActionProvider {
@@ -82,6 +83,8 @@ export class ValidationProvider implements vscode.CodeActionProvider {
                     this.validationTimeouts.delete(documentId);
                 }
                 this.lastPassSignatures.delete(documentId);
+                publishedDiagnosticsVersions.forget(documentId);
+                publishedDiagnosticsVersions.forget(versionSetKey(documentId));
                 this.diagnosticCollection.delete(doc.uri);
                 this.versionDiagnostics.delete(doc.uri);
             })
@@ -169,11 +172,14 @@ export class ValidationProvider implements vscode.CodeActionProvider {
         // A slow pass on a half-typed ref would overwrite the newer pass; the edit already scheduled one for this text.
         if (document.version !== validatedVersion) {
             this.logger.debug(`[ValidationProvider] Discarding stale findings for ${document.fileName} (v${validatedVersion}, now v${document.version})`, 'ValidationProvider');
+            // A forced pass that is dropped must not leave the old signature behind, or the next pass would skip as unchanged.
+            this.lastPassSignatures.delete(documentId);
             return;
         }
 
         this.logger.debug(`[ValidationProvider] Created ${findings.length} total diagnostics for ${document.fileName}`, 'ValidationProvider');
         this.diagnosticCollection.set(document.uri, findings.map(findingToDiagnostic));
+        publishedDiagnosticsVersions.record(documentId, validatedVersion);
         this.lastPassSignatures.set(documentId, signature);
     }
 
@@ -326,10 +332,12 @@ export class ValidationProvider implements vscode.CodeActionProvider {
         }
         if (!findings) {
             this.versionDiagnostics.delete(document.uri);
+            publishedDiagnosticsVersions.forget(versionSetKey(document.uri.toString()));
             return;
         }
 
         this.versionDiagnostics.set(document.uri, findings.map(findingToDiagnostic));
+        publishedDiagnosticsVersions.record(versionSetKey(document.uri.toString()), checkedVersion);
         this.logger.debug(`[ValidationProvider] ${findings.length} outdated-version diagnostics for ${document.fileName}`, 'ValidationProvider');
     }
 

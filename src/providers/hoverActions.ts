@@ -50,3 +50,18 @@ export function buildVersionBumpEdit(
   if (!finding) return null;
   return { line, startCol: finding.refStart, endCol: finding.refEnd, newText: newVersion };
 }
+
+/** Whether `documentUri` (a URI string) is one of the documents currently open in the editor. */
+export function isOpenDocumentUri(documentUri: string, openDocumentUris: readonly string[]): boolean {
+  return openDocumentUris.includes(documentUri);
+}
+
+/** Whether `newVersion` is a ref the cache already knows for the component. Without cached versions nothing is. */
+export function isKnownVersion(newVersion: string, cachedVersions: readonly string[] | undefined): boolean {
+  return Boolean(cachedVersions?.includes(newVersion));
+}
+
+/** Whether `line` is a real line of a document with `lineCount` lines. */
+export function isLineInRange(line: number, lineCount: number): boolean {
+  return line >= 0 && line < lineCount;
+}

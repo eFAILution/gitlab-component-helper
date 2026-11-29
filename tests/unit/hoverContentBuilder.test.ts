@@ -8,7 +8,7 @@ import * as assert from 'node:assert/strict';
 import type { Component } from '../../src/providers/componentDetector';
 import {
   buildCommandUri,
-  buildComponentHoverMarkdown,
+  buildComponentHoverParts,
   DETACH_HOVER_COMMAND,
   HOVER_TRUSTED_COMMANDS,
   UPDATE_COMPONENT_VERSION_COMMAND,
@@ -26,6 +26,12 @@ function baseComponent(overrides: Partial<Component> = {}): Component {
     parameters: [],
     ...overrides,
   };
+}
+
+/** Both parts joined, for assertions that do not care which MarkdownString a line lands in. */
+function buildComponentHoverMarkdown(...args: Parameters<typeof buildComponentHoverParts>): string {
+  const { details, actions } = buildComponentHoverParts(...args);
+  return `${details}\n\n${actions}`;
 }
 
 function commandArgs(md: string, command: string): unknown {
@@ -143,14 +149,41 @@ suite('hover markdown trust', () => {
     });
   });
 
-  test('a description link stays a different command from the enabled ones', () => {
-    const md = buildComponentHoverMarkdown(
+  test('remote description text lands only in the untrusted part, never next to our command links', () => {
+    const parts = buildComponentHoverParts(
       baseComponent({ description: '[click me](command:workbench.action.terminal.new)' }),
       HOVER_CONTEXT,
+      undefined,
     );
-    const commandLinks: string[] = md.match(/\(command:[^?)]+/g) ?? [];
-    assert.ok(commandLinks.includes(`(command:${DETACH_HOVER_COMMAND}`));
-    assert.ok(commandLinks.includes('(command:workbench.action.terminal.new'));
-    assert.ok(!HOVER_TRUSTED_COMMANDS.enabledCommands.includes('workbench.action.terminal.new'));
+    assert.ok(!/command\s*:/i.test(parts.details), parts.details);
+    assert.ok(!parts.actions.includes('click me'), parts.actions);
+    assert.ok(parts.actions.includes(`command:${DETACH_HOVER_COMMAND}`));
+  });
+
+  test('a crafted project path cannot close the GitLab link and inject a command link into the trusted part', () => {
+    const path = `team/repo) [x](command:${UPDATE_COMPONENT_VERSION_COMMAND}?["file:///other.yml",1,"9.9.9"]`;
+    const parts = buildComponentHoverParts(
+      baseComponent({ context: { gitlabInstance: 'gitlab.example.com', path } }),
+      HOVER_CONTEXT,
+      undefined,
+    );
+    const commandLinks = parts.actions.match(/\]\(command:/g) ?? [];
+    assert.strictEqual(commandLinks.length, 1, parts.actions);
+    assert.ok(!/[()[\]\s]/.test(parts.actions.split('Open in GitLab](')[1].slice(0, -1)), parts.actions);
+  });
+
+  test('a GitLab link that is not https is left out of the trusted part', () => {
+    const parts = buildComponentHoverParts(
+      baseComponent({ context: { gitlabInstance: 'javascript:alert(1)//x', path: 'a' } }),
+      HOVER_CONTEXT,
+      undefined,
+    );
+    assert.ok(!parts.actions.includes('Open in GitLab'), parts.actions);
+  });
+
+  test('the untrusted part carries no command link of ours', () => {
+    const parts = buildComponentHoverParts(baseComponent({ version: '2.1.0' }), HOVER_CONTEXT, '2.3.0');
+    assert.ok(!parts.details.includes('command:'), parts.details);
+    assert.ok(parts.actions.includes(`command:${UPDATE_COMPONENT_VERSION_COMMAND}`));
   });
 });

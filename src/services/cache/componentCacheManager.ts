@@ -103,7 +103,7 @@ export class ComponentCacheManager implements Disposable {
   }
 
   /** Read the stored cache once. Reads that need the stored entries wait on this and never on a network refresh. */
-  private ensureLoaded(): Promise<void> {
+  public ensureLoaded(): Promise<void> {
     this.loadPromise ??= this.loadCacheFromDisk();
     return this.loadPromise;
   }

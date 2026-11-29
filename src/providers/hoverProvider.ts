@@ -3,8 +3,26 @@ import { Logger } from '../utils/logger';
 import { getVariableInfo } from '../utils/gitlabVariables';
 import { isGitLabCIFile } from '../utils/gitlabCiFileMatcher';
 import { findInputContextAtLine } from './hoverInputContext';
-import { buildCommandUri, buildComponentHoverMarkdown, DETACH_HOVER_COMMAND, HOVER_TRUSTED_COMMANDS } from './hoverContentBuilder';
+import {
+  buildComponentHoverParts,
+  buildInputHoverParts,
+  HOVER_TRUSTED_COMMANDS,
+  type HoverMarkdownParts,
+} from './hoverContentBuilder';
 import { findHoverComponent } from './hoverComponentLookup';
+
+/**
+ * Two MarkdownStrings: the remote-derived details render untrusted, so a `command:` link in a description is inert,
+ * and only the action row we build is trusted, limited to our own commands.
+ */
+function toHoverContents(parts: HoverMarkdownParts): vscode.MarkdownString[] {
+  const details = new vscode.MarkdownString(parts.details);
+  details.supportThemeIcons = true;
+  const actions = new vscode.MarkdownString(parts.actions);
+  actions.isTrusted = { enabledCommands: [...HOVER_TRUSTED_COMMANDS.enabledCommands] };
+  actions.supportThemeIcons = true;
+  return [details, actions];
+}
 
 export class HoverProvider implements vscode.HoverProvider {
   private logger = Logger.getInstance();
@@ -79,16 +97,12 @@ export class HoverProvider implements vscode.HoverProvider {
       const { component, latestVersion } = lookup;
       this.logger.debug(`[HoverProvider] Found component: ${component.name} (${component.parameters?.length || 0} parameters)`, 'HoverProvider');
 
-      const hoverContent = new vscode.MarkdownString(
-        buildComponentHoverMarkdown(component, {
-          documentUri: document.uri.toString(),
-          position: { line: position.line, character: position.character },
-        }, latestVersion),
-      );
-      hoverContent.isTrusted = { enabledCommands: [...HOVER_TRUSTED_COMMANDS.enabledCommands] };
-      hoverContent.supportThemeIcons = true;
+      const parts = buildComponentHoverParts(component, {
+        documentUri: document.uri.toString(),
+        position: { line: position.line, character: position.character },
+      }, latestVersion);
 
-      return new vscode.Hover(hoverContent);
+      return new vscode.Hover(toHoverContents(parts));
     }
 
     this.logger.debug(`[HoverProvider] No component found at cursor position`, 'HoverProvider');
@@ -142,33 +156,10 @@ export class HoverProvider implements vscode.HoverProvider {
 
       this.logger.debug(`[HoverProvider] Found parameter definition for "${inputName}": ${parameterDef.description}`, 'HoverProvider');
 
-      // Create hover content for the input parameter
-      const hoverContent = new vscode.MarkdownString();
-
-      // Header with parameter name and component context
-      hoverContent.appendMarkdown(`## Input Parameter: \`${parameterDef.name}\`\n\n`);
-      hoverContent.appendMarkdown(`*From component: **${component.name}***\n\n`);
-
-      // Description
-      if (parameterDef.description) {
-        hoverContent.appendMarkdown(`${parameterDef.description}\n\n`);
-      }
-
-      // Parameter details
-      hoverContent.appendMarkdown(`**Type:** ${parameterDef.type || 'string'}\n\n`);
-      hoverContent.appendMarkdown(`**Required:** ${parameterDef.required ? 'Yes' : 'No'}\n\n`);
-
-      if (parameterDef.default !== undefined) {
-        hoverContent.appendMarkdown(`**Default Value:** \`${parameterDef.default}\`\n\n`);
-      } else {
-        hoverContent.appendMarkdown(`**Default Value:** *None*\n\n`);
-      }
-
-      const detailsUri = buildCommandUri(DETACH_HOVER_COMMAND, [document.uri.toString(), componentLineIndex]);
-      hoverContent.appendMarkdown(`---\n\n[$(open-preview) Details](${detailsUri})`);
-
-      hoverContent.isTrusted = { enabledCommands: [...HOVER_TRUSTED_COMMANDS.enabledCommands] };
-      hoverContent.supportThemeIcons = true;
+      const parts = buildInputHoverParts(component.name, parameterDef, {
+        documentUri: document.uri.toString(),
+        line: componentLineIndex,
+      });
 
       // Create range for the parameter name only (not the whole line)
       const paramNameStart = currentLine.indexOf(inputName);
@@ -177,7 +168,7 @@ export class HoverProvider implements vscode.HoverProvider {
         new vscode.Position(position.line, paramNameStart + inputName.length)
       );
 
-      return new vscode.Hover(hoverContent, paramRange);
+      return new vscode.Hover(toHoverContents(parts), paramRange);
 
     } catch (error) {
       this.logger.error(`[HoverProvider] Error in getComponentInputHover: ${error}`, 'HoverProvider');

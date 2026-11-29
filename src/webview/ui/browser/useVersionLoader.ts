@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'preact/hooks';
 import type { BrowserComponent, BrowserHostMessage } from '../../../providers/componentBrowserMessages';
 import type { HostApi } from '../hostApi';
+import { createRequestTracker } from './requestTracker';
 import { versionKey, type VersionInfo } from './versions';
 
 /** How many version lookups may be in flight at once, so opening a big project does not fire them all together. */
@@ -16,15 +17,16 @@ const MAX_IN_FLIGHT = 4;
 export function useVersionLoader(host: HostApi) {
   const [infos, setInfos] = useState<ReadonlyMap<string, VersionInfo>>(new Map());
   const queue = useRef<BrowserComponent[]>([]);
-  const inFlight = useRef(0);
+  const requests = useRef(createRequestTracker());
   const asked = useRef(new Set<string>());
 
   const pump = useCallback(() => {
-    while (inFlight.current < MAX_IN_FLIGHT && queue.current.length > 0) {
+    while (requests.current.inFlight() < MAX_IN_FLIGHT && queue.current.length > 0) {
       const component = queue.current.shift() as BrowserComponent;
-      inFlight.current += 1;
+      const generation = requests.current.start();
       host.postMessage({
         command: 'fetchVersions',
+        generation,
         componentName: component.name,
         sourcePath: component.sourcePath,
         gitlabInstance: component.gitlabInstance,
@@ -57,7 +59,7 @@ export function useVersionLoader(host: HostApi) {
   const reset = useCallback(() => {
     asked.current = new Set();
     queue.current = [];
-    inFlight.current = 0;
+    requests.current.reset();
     setInfos(new Map());
   }, []);
 
@@ -65,7 +67,9 @@ export function useVersionLoader(host: HostApi) {
     if (message.command !== 'versionsLoaded' && message.command !== 'versionsError') {
       return;
     }
-    inFlight.current = Math.max(0, inFlight.current - 1);
+    if (!requests.current.settle(message.generation)) {
+      return;
+    }
     const key = versionKey({
       gitlabInstance: message.gitlabInstance, sourcePath: message.sourcePath, name: message.componentName,
     });

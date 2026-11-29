@@ -60,4 +60,15 @@ suite('fixPlan', () => {
     assert.equal(edits.length, 1);
     assert.equal(edits[0].newText.match(/inputs:/g)?.length, 1);
   });
+
+  test('adds a leading newline when appending to a file with no trailing newline', () => {
+    const edit = planMissingInputsEdit(['include:', '  - component: gitlab.com/g/p/deploy@1.0.0'], 1, [missing('env')]);
+    assert.equal(edit.line, 2);
+    assert.ok(edit.newText.startsWith('\n    inputs:'), edit.newText);
+  });
+
+  test('adds no leading newline when the file ends with a newline', () => {
+    const edit = planMissingInputsEdit(['include:', '  - component: gitlab.com/g/p/deploy@1.0.0', ''], 1, [missing('env')]);
+    assert.ok(edit.newText.startsWith('    inputs:'), edit.newText);
+  });
 });

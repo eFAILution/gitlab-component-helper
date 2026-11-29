@@ -101,7 +101,10 @@ export function planMissingInputsEdit(
   const entryIndentation = position.needsInputsSection ? `${position.indentation}  ` : position.indentation;
   const header = position.needsInputsSection ? `${position.indentation}inputs:\n` : '';
   const entries = missing.map(input => `${entryIndentation}${input.missingInput}: ${placeholderValue(input)}\n`).join('');
-  return { line: position.line, startCol: 0, endCol: 0, newText: `${header}${entries}` };
+  // Past the last line with no trailing newline, the insert would otherwise glue onto that line's text.
+  const lastLine = lines[lines.length - 1] ?? '';
+  const needsLeadingNewline = position.line >= lines.length && lastLine !== '';
+  return { line: position.line, startCol: 0, endCol: 0, newText: `${needsLeadingNewline ? '\n' : ''}${header}${entries}` };
 }
 
 /** Whether {@link planFixes} would produce an edit for this item. */

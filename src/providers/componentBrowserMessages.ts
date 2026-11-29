@@ -53,13 +53,15 @@ export type BrowserHostMessage =
   | { command: 'showError'; message: string }
   | {
     command: 'versionsLoaded';
+    /** Echo of the `fetchVersions` request's generation, so the page can drop answers from before a reset. */
+    generation?: number;
     componentName: string;
     sourcePath: string;
     gitlabInstance: string;
     versions: string[];
     defaultVersion: string;
   }
-  | { command: 'versionsError'; componentName: string; sourcePath: string; gitlabInstance: string; error: string };
+  | { command: 'versionsError'; generation?: number; componentName: string; sourcePath: string; gitlabInstance: string; error: string };
 
 /**
  * Trim the host's grouped tree to what the browser draws.

@@ -106,6 +106,18 @@ suite('ComponentCacheManager storage', () => {
     manager.dispose();
   });
 
+  test('ensureLoaded makes stored entries visible to peekCache without a refresh', async () => {
+    installFakeRuntime({}, { storage: createDefaultRuntime().storage });
+    await getRuntime().storage.update(CACHE_KEY_COMPONENTS, storedCache(CURRENT_CACHE_VERSION));
+
+    const manager = new ComponentCacheManager({ eagerRefresh: false });
+    assert.equal(manager.peekCache().components.length, 0);
+    await manager.ensureLoaded();
+
+    assert.equal(manager.peekCache().components.length, 1);
+    manager.dispose();
+  });
+
   test('reports memory-only storage unless the port is persistent', () => {
     installFakeRuntime();
     const manager = new ComponentCacheManager({ eagerRefresh: false });
