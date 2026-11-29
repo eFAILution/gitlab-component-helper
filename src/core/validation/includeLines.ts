@@ -9,6 +9,13 @@ import { splitDocumentLines } from './findings';
 
 const logger = Logger.getInstance();
 
+/** The document text, or its lines already split (a validation pass splits once and shares them). */
+export type DocumentSource = string | string[];
+
+function linesOf(source: DocumentSource): string[] {
+  return typeof source === 'string' ? splitDocumentLines(source) : source;
+}
+
 /**
  * Locate the document line of the include entry at {@link includeIndex}.
  *
@@ -18,14 +25,14 @@ const logger = Logger.getInstance();
  * array carry the same key+URL and returns the correspondingly-numbered occurrence in the document — relying
  * on the array being built in document order.
  *
- * @param text         The document text; scanned line by line for the include.
+ * @param source       The document text or its lines; scanned line by line for the include.
  * @param includes     The full parsed include list, in document order.
  * @param includeIndex The position in `includes` of the entry to locate.
  * @returns The 0-based line number of the matching include declaration, or `0` when no matching line is found
  *          (e.g. the URL doesn't appear literally on a single line — folded scalar, alias). Callers use the
  *          returned line as the anchor for a diagnostic range.
  */
-export function findLineForComponent(text: string, includes: IncludeEntry[], includeIndex: number): number {
+export function findLineForComponent(source: DocumentSource, includes: IncludeEntry[], includeIndex: number): number {
   const { key, url } = includeKeyAndUrl(includes[includeIndex]);
 
   // The occurrence ordinal: how many entries at-or-before includeIndex share this exact key+URL.
@@ -39,7 +46,7 @@ export function findLineForComponent(text: string, includes: IncludeEntry[], inc
 
   logger.debug(`[ValidationProvider] Looking for include URL: ${url} (occurrence ${targetOccurrence})`, 'ValidationProvider');
 
-  const lines = text.split('\n');
+  const lines = linesOf(source);
   const line = findIncludeLine(lines, key, url, targetOccurrence);
   if (line !== -1) {
     logger.debug(`[ValidationProvider] Found include at line ${line}: ${lines[line].trim()}`, 'ValidationProvider');
@@ -54,7 +61,7 @@ export function findLineForComponent(text: string, includes: IncludeEntry[], inc
  * scanning an include's inputs. Returns the document's line count when this is the last include, so the scan runs to
  * end-of-file. `searchFrom` is the current include's own line — the next entry is found by scanning past it.
  *
- * @param text         The document text; scanned line by line for the next include.
+ * @param source       The document text or its lines; scanned line by line for the next include.
  * @param includes     The full parsed include list, in document order.
  * @param includeIndex The position in `includes` of the *current* entry; the next entry is `includeIndex + 1`.
  * @param searchFrom   The current include's own line; scanning starts at the line after it.
@@ -62,17 +69,17 @@ export function findLineForComponent(text: string, includes: IncludeEntry[], inc
  *          or its line can't be found — either way an exclusive upper bound that runs to end-of-file.
  */
 export function findLineForNextInclude(
-  text: string,
+  source: DocumentSource,
   includes: IncludeEntry[],
   includeIndex: number,
   searchFrom: number
 ): number {
-  const lineCount = splitDocumentLines(text).length;
+  const lines = linesOf(source);
+  const lineCount = lines.length;
   if (includeIndex + 1 >= includes.length) {
     return lineCount;
   }
   const { key, url } = includeKeyAndUrl(includes[includeIndex + 1]);
-  const lines = text.split('\n');
   for (let i = searchFrom + 1; i < lines.length; i++) {
     if (includeLineMatches(lines[i], key, url)) {
       return i;
@@ -86,14 +93,14 @@ export function findLineForNextInclude(
  * include's own line when the input isn't written on a line of its own (e.g. flow-style `inputs: { … }`).
  */
 export function findLineForInput(
-  text: string,
+  source: DocumentSource,
   includes: IncludeEntry[],
   includeIndex: number,
   inputName: string
 ): number {
-  const lines = text.split('\n');
-  const componentLine = findLineForComponent(text, includes, includeIndex);
-  const nextIncludeLine = findLineForNextInclude(text, includes, includeIndex, componentLine);
+  const lines = linesOf(source);
+  const componentLine = findLineForComponent(lines, includes, includeIndex);
+  const nextIncludeLine = findLineForNextInclude(lines, includes, includeIndex, componentLine);
 
   logger.debug(`[ValidationProvider] Finding line for input '${inputName}', component line: ${componentLine}, bounded by next include at ${nextIncludeLine}`, 'ValidationProvider');
 

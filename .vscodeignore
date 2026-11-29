@@ -7,6 +7,7 @@ src/**
 tests/**
 esbuild.js
 esbuild.mcp.js
+esbuild.panels.js
 
 # TypeScript files (compiled to out/)
 **/*.map
@@ -67,7 +68,7 @@ node_modules/**
 .releaserc.json
 .releaserc.local.json
 
-# Excluded out/ subdirectories (only keep extension.js)
+# Excluded out/ subdirectories (the bundles out/extension.js, out/panels.js, out/mcp and out/webview ship)
 out/providers/**
 out/services/**
 out/types/**
@@ -77,3 +78,6 @@ out/test/**
 # Local test and agent state
 out-test/**
 .omc/**
+
+# README media (Marketplace pulls README images from GitHub)
+images/screenshots/**

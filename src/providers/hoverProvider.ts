@@ -1,19 +1,20 @@
 import * as vscode from 'vscode';
-import { detectIncludeComponent, Component } from './componentDetector';
 import { Logger } from '../utils/logger';
 import { getVariableInfo } from '../utils/gitlabVariables';
 import { isGitLabCIFile } from '../utils/gitlabCiFileMatcher';
 import { findInputContextAtLine } from './hoverInputContext';
-import { buildComponentHoverMarkdown, DETACH_HOVER_COMMAND, HOVER_TRUSTED_COMMANDS } from './hoverContentBuilder';
-import { getComponentCacheManager } from '../services/cache/componentCacheManager';
-import { isCleanSemver, getLatestStableSemver } from '../utils/semver';
-import type { CachedComponent } from '../types/cache';
+import { buildCommandUri, buildComponentHoverMarkdown, DETACH_HOVER_COMMAND, HOVER_TRUSTED_COMMANDS } from './hoverContentBuilder';
+import { findHoverComponent } from './hoverComponentLookup';
 
 export class HoverProvider implements vscode.HoverProvider {
   private logger = Logger.getInstance();
 
   // Update the hover provider to display component information properly
-  public async provideHover(document: vscode.TextDocument, position: vscode.Position): Promise<vscode.Hover | null> {
+  public async provideHover(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    token?: vscode.CancellationToken,
+  ): Promise<vscode.Hover | null> {
     // First check if this is a GitLab CI file
     if (!isGitLabCIFile(document)) {
       this.logger.debug(`[HoverProvider] Skipping hover for non-GitLab CI file: ${document.fileName} (language: ${document.languageId})`, 'HoverProvider');
@@ -64,21 +65,19 @@ export class HoverProvider implements vscode.HoverProvider {
           hoverContent.appendMarkdown(`**Available in:** ${variableInfo.availableIn.join(', ')}\n\n`);
         }
 
-        hoverContent.appendMarkdown(`[📖 GitLab CI Variables Documentation](https://docs.gitlab.com/ee/ci/variables/predefined_variables.html)`);
+        hoverContent.appendMarkdown(`[$(book) GitLab CI Variables Documentation](https://docs.gitlab.com/ee/ci/variables/predefined_variables.html)`);
 
+        hoverContent.supportThemeIcons = true;
         return new vscode.Hover(hoverContent, wordRange);
       }
     }
 
-    // Existing code to get component
-    const component = await detectIncludeComponent(document, position);
+    const lookup = await findHoverComponent(document, position.line);
+    if (token?.isCancellationRequested) return null;
 
-    if (component) {
-      this.logger.debug(`[HoverProvider] Found component: ${component.name}`, 'HoverProvider');
-      this.logger.debug(`[HoverProvider] Component source: ${component.context?.gitlabInstance || component.source || 'unknown'}`, 'HoverProvider');
-      this.logger.debug(`[HoverProvider] Component has ${component.parameters?.length || 0} parameters`, 'HoverProvider');
-
-      const latestVersion = await this.getLatestStableVersion(component);
+    if (lookup) {
+      const { component, latestVersion } = lookup;
+      this.logger.debug(`[HoverProvider] Found component: ${component.name} (${component.parameters?.length || 0} parameters)`, 'HoverProvider');
 
       const hoverContent = new vscode.MarkdownString(
         buildComponentHoverMarkdown(component, {
@@ -94,48 +93,6 @@ export class HoverProvider implements vscode.HoverProvider {
 
     this.logger.debug(`[HoverProvider] No component found at cursor position`, 'HoverProvider');
     return null;
-  }
-
-  /**
-   * Resolve the latest stable semver available for a hovered component, for the hover's "Latest" line.
-   *
-   * Only runs for components pinned to a clean semver ref — floating refs (`main`, `latest`, …) are deliberately
-   * left without an upgrade hint. Reuses the per-project version cache (so repeated hovers are cheap) and fails
-   * soft to `undefined` on any lookup error, so a hover never breaks because versions couldn't be fetched.
-   *
-   * @param component The resolved component under the cursor.
-   * @returns The latest stable semver ref, or `undefined` when the ref isn't semver or versions can't be resolved.
-   */
-  private async getLatestStableVersion(component: Component): Promise<string | undefined> {
-    if (!component.version || !isCleanSemver(component.version) || !component.context) {
-      return undefined;
-    }
-    // Hoist the narrowed context into a local so the closure below sees it as non-null without a `!` assertion.
-    const { context } = component;
-    try {
-      const cacheManager = getComponentCacheManager();
-      const cached = (await cacheManager.getComponents()).find(
-        c =>
-          c.gitlabInstance === context.gitlabInstance &&
-          c.sourcePath === context.path &&
-          c.name === component.name,
-      );
-      const lookup: CachedComponent = cached ?? {
-        name: component.name,
-        description: component.description ?? '',
-        parameters: [],
-        source: component.source ?? `${context.gitlabInstance}/${context.path}`,
-        sourcePath: context.path,
-        gitlabInstance: context.gitlabInstance,
-        version: component.version,
-        url: '',
-      };
-      const versions = await cacheManager.fetchComponentVersions(lookup);
-      return getLatestStableSemver(versions) ?? undefined;
-    } catch (error) {
-      this.logger.debug(`[HoverProvider] Could not resolve latest version for ${component.name}: ${error}`, 'HoverProvider');
-      return undefined;
-    }
   }
 
   /**
@@ -170,7 +127,7 @@ export class HoverProvider implements vscode.HoverProvider {
       if (componentLineIndex === -1) return null;
 
       // Get the component details to find parameter information
-      const component = await detectIncludeComponent(document, new vscode.Position(componentLineIndex, 0));
+      const component = (await findHoverComponent(document, componentLineIndex))?.component;
       if (!component || !component.parameters) {
         this.logger.debug(`[HoverProvider] Could not get component details or no parameters found`, 'HoverProvider');
         return null;
@@ -207,16 +164,8 @@ export class HoverProvider implements vscode.HoverProvider {
         hoverContent.appendMarkdown(`**Default Value:** *None*\n\n`);
       }
 
-      // Add link to view full component details
-      const componentWithContext = {
-        ...component,
-        _hoverContext: {
-          documentUri: document.uri.toString(),
-          position: { line: position.line, character: position.character }
-        }
-      };
-      const detachCommand = vscode.Uri.parse(`command:${DETACH_HOVER_COMMAND}?${encodeURIComponent(JSON.stringify(componentWithContext))}`);
-      hoverContent.appendMarkdown(`---\n\n[📄 View Full Component Details](${detachCommand.toString()})`);
+      const detailsUri = buildCommandUri(DETACH_HOVER_COMMAND, [document.uri.toString(), componentLineIndex]);
+      hoverContent.appendMarkdown(`---\n\n[$(open-preview) Details](${detailsUri})`);
 
       hoverContent.isTrusted = { enabledCommands: [...HOVER_TRUSTED_COMMANDS.enabledCommands] };
       hoverContent.supportThemeIcons = true;
