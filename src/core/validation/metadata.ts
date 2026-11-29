@@ -46,6 +46,8 @@ export interface UnknownInputMetadata {
   componentInputs: ComponentParameter[];
   /** Marks this as a single-input diagnostic so the code action only replaces this one input. */
   currentInputOnly: boolean;
+  /** The one declared input that is clearly what was meant (see `closestInputs.ts`); absent when none stands out. */
+  suggestion?: string;
 }
 
 /** Metadata attached to `code: 'missing-required-input'` diagnostics. */

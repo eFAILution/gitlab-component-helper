@@ -56,7 +56,7 @@ suite('validateIncludes: component includes', () => {
       {
         code: 'unknown-input',
         severity: 'warning',
-        message: "Unknown input 'bogus' for component 'deploy'.",
+        message: "'bogus' is not an input of 'deploy'.",
         file: FILE,
         range: { line: 4, startCol: 6, endCol: 11 },
         metadata: {
@@ -72,7 +72,7 @@ suite('validateIncludes: component includes', () => {
       {
         code: 'missing-required-input',
         severity: 'error',
-        message: "Missing required input 'env' for component 'deploy'.",
+        message: "'deploy' needs input 'env' (string).",
         file: FILE,
         range: { line: 1, startCol: 0, endCol: 49 },
         metadata: {
@@ -151,5 +151,22 @@ suite('validateIncludes: component includes', () => {
     const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', '      ab: x', ''].join('\n');
 
     assert.deepStrictEqual(await validate(text), []);
+  });
+
+  test('suggests the one clearly closest input in the message and metadata', async () => {
+    const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', '      env: x', '      stag: y', ''].join('\n');
+
+    const [finding] = await validate(text);
+
+    assert.equal(finding.message, "'stag' is not an input of 'deploy'. Did you mean 'stage'?");
+    assert.equal(finding.metadata && 'suggestion' in finding.metadata && finding.metadata.suggestion, 'stage');
+  });
+
+  test('never suggests an input the include already provides', async () => {
+    const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', '      stage: x', '      stag: y', '      env: z', ''].join('\n');
+
+    const [finding] = await validate(text);
+
+    assert.equal(finding.message, "'stag' is not an input of 'deploy'.");
   });
 });

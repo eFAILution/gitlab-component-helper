@@ -55,9 +55,9 @@
         "gitlabComponentHelper.gitlabToken": {
           "type": "string",
           "default": "",
-          "description": "GitLab API access token (DEPRECATED - stored in plain text). Use the 'GitLab CI: Add Component Project/Group' command instead, which stores tokens encrypted via VS Code SecretStorage.",
-          "deprecationMessage": "Tokens stored here live in plain text in settings.json. Run the 'GitLab CI: Add Component Project/Group' command to migrate to encrypted SecretStorage, then clear this field.",
-          "markdownDescription": "**Deprecated:** Tokens stored here live in plain text in `settings.json`. Run the **GitLab CI: Add Component Project/Group** command instead - it stores tokens encrypted via VS Code SecretStorage. Once migrated, clear this field."
+          "description": "GitLab API access token (DEPRECATED - stored in plain text). Use the 'GitLab Components: Add Component Project/Group' command instead, which stores tokens encrypted via VS Code SecretStorage.",
+          "deprecationMessage": "Tokens stored here live in plain text in settings.json. Run the 'GitLab Components: Add Component Project/Group' command to migrate to encrypted SecretStorage, then clear this field.",
+          "markdownDescription": "**Deprecated:** Tokens stored here live in plain text in `settings.json`. Run the **GitLab Components: Add Component Project/Group** command instead - it stores tokens encrypted via VS Code SecretStorage. Once migrated, clear this field."
         },
         "gitlabComponentHelper.cacheTime": {
           "type": "number",
@@ -234,8 +234,13 @@
             "warning",
             "information"
           ],
-          "default": "warning",
-          "description": "Severity of the 'newer component version available' diagnostic."
+          "default": "information",
+          "description": "Severity of the 'newer component version available' diagnostic. Defaults to Information so updates do not look like problems."
+        },
+        "gitlabComponentHelper.codeLens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a code lens above each component include with its name, an update to the latest version, a details link, and a count of missing required inputs."
         },
         "gitlabComponentHelper.mcp.enabled": {
           "type": "boolean",
@@ -262,43 +267,53 @@
     "commands": [
       {
         "command": "gitlab-component-helper.browseComponents",
-        "title": "GitLab CI: Browse Components"
+        "title": "Browse Components",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.refreshComponents",
-        "title": "GitLab CI: Refresh Components Cache"
+        "title": "Refresh Components Cache",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.updateCache",
-        "title": "GitLab CI: Update Cache"
+        "title": "Update Cache",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.resetCache",
-        "title": "GitLab CI: Reset Cache"
+        "title": "Reset Cache",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.showCacheStatus",
-        "title": "GitLab CI: Show Cache Status"
+        "title": "Show Cache Status",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.debugCache",
-        "title": "GitLab CI: Debug Cache (Detailed)"
+        "title": "Debug Cache (Detailed)",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.testProviders",
-        "title": "GitLab CI: Test Providers"
+        "title": "Test Providers",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlabComponentHelper.addProjectToken",
-        "title": "GitLab CI: Add Component Project/Group"
+        "title": "Add Component Project/Group",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.showPerformanceStats",
-        "title": "GitLab CI: Show Performance Statistics"
+        "title": "Show Performance Statistics",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.updateAllComponentVersions",
-        "title": "GitLab CI: Update All Component Versions to Latest"
+        "title": "Update All Component Versions to Latest",
+        "category": "GitLab Components"
       }
     ],
     "menus": {
@@ -312,6 +327,20 @@
           "when": "gitlabComponentHelper.isCiFile",
           "command": "gitlab-component-helper.updateAllComponentVersions",
           "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "gitlab-component-helper.debugCache",
+          "when": "false"
+        },
+        {
+          "command": "gitlab-component-helper.testProviders",
+          "when": "false"
+        },
+        {
+          "command": "gitlab-component-helper.showPerformanceStats",
+          "when": "false"
         }
       ]
     }

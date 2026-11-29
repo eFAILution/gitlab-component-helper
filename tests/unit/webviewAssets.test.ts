@@ -13,10 +13,10 @@ import * as path from 'node:path';
 const OUT_DIR = path.resolve(__dirname, '..', '..', 'out', 'webview');
 
 /** Client scripts expected to be emitted, without the extension. */
-const CLIENT_SCRIPTS = ['errors', 'noSources'];
+const CLIENT_SCRIPTS = ['componentBrowser', 'componentDetails'];
 
 /** Stylesheets expected to be emitted, without the extension. */
-const STYLESHEETS = ['errors', 'loading', 'noSources'];
+const STYLESHEETS = ['componentBrowser', 'componentDetails'];
 
 function read(relativePath: string): string {
   return fs.readFileSync(path.join(OUT_DIR, relativePath), 'utf8');

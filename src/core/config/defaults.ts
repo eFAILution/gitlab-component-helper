@@ -24,6 +24,7 @@ export interface ConfigValues {
   additionalFileGlobs: string[];
   'versionCheck.enabled': boolean;
   'versionCheck.severity': 'warning' | 'information';
+  'codeLens.enabled': boolean;
   versionPreferences: Record<string, string>;
   'mcp.enabled': boolean;
 }
@@ -66,7 +67,8 @@ export const CONFIG_DEFAULTS: Readonly<ConfigValues> = Object.freeze({
   'discovery.templateFileNames': ['template.yml', 'template.yaml'],
   additionalFileGlobs: [],
   'versionCheck.enabled': true,
-  'versionCheck.severity': 'warning',
+  'versionCheck.severity': 'information',
+  'codeLens.enabled': true,
   versionPreferences: {},
   'mcp.enabled': false,
 });

@@ -26,9 +26,27 @@
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
-![Searching the Component Browser, picking inputs, and inserting a component](https://github.com/user-attachments/assets/83dd2645-7cdc-4bfa-a6bc-4a315f0c1ea8)
+![Searching the Component Browser and moving through it with the keyboard](images/screenshots/browser-keyboard.gif)
 
 [GitLab CI/CD components](https://docs.gitlab.com/ci/components/) make pipelines reusable, but writing them means jumping between your editor, the catalog, and each component's docs to find the right path, version, and inputs. This extension brings all of that into the file you're editing.
+
+## See it in action
+
+Pick inputs in the details panel and watch the YAML it will insert update as you go.
+
+![The details panel previewing the YAML as inputs change](images/screenshots/details-preview.gif)
+
+Hover a component for its inputs, an update link, and a way into the details panel.
+
+![Hovering a component, with Update, Details and Open in GitLab actions](images/screenshots/hover.png)
+
+Completion shows each component's version and project, and marks the latest version and the one already in the file.
+
+![Completion offering components and versions](images/screenshots/completion.png)
+
+A mistyped input gets a "Did you mean" and a one-click rename. The status bar counts components and updates.
+
+![Diagnostics on a mistyped input, with a ranked rename](images/screenshots/diagnostics.png)
 
 ## Quick start
 
@@ -38,9 +56,9 @@
 1. Install **GitLab Component Helper** from the Extensions view, or run `code --install-extension eFAILution.gitlab-component-helper`.
 2. Open a `.gitlab-ci.yml` and type `component:`. Suggestions come with versions already filled in.
 3. Hover any component URL to read its docs and inputs.
-4. Run **GitLab CI: Browse Components** from the Command Palette to explore everything your sources offer.
+4. Run **GitLab Components: Browse Components** from the Command Palette to explore everything your sources offer.
 
-Want your own components in the list? Run **GitLab CI: Add Component Project/Group** and point it at a project or group. A token is only needed for private ones.
+Want your own components in the list? Run **GitLab Components: Add Component Project/Group** and point it at a project or group. A token is only needed for private ones.
 
 Using Copilot Chat? Turn on `gitlabComponentHelper.mcp.enabled` and let the agent [fix your components](#let-copilot-fix-your-components-beta).
 
@@ -48,23 +66,46 @@ Using Copilot Chat? Turn on `gitlabComponentHelper.mcp.enabled` and let the agen
 
 ### Browse and insert
 
-The Component Browser lists every component from your configured projects and groups, on any GitLab instance. Pick one, choose a version, and insert it, with its inputs stubbed out if you want them. A **Raw YAML** toggle shows the original template.
+The Component Browser lists every component from your configured projects and groups, on any GitLab instance. Search to filter, pick a version, and insert it, with its inputs stubbed out if you want them. It works from the keyboard:
+
+| Key | What it does |
+| --- | --- |
+| `↑` `↓` | Move between rows |
+| `→` `←` | Expand or collapse a source |
+| `Home` `End` | Jump to the first or last row |
+| `Enter` | Insert the focused component (or expand a source) |
+| `Space` | Open the component's details |
+| `V` | Choose a version for the focused component |
+
+The details panel shows a component's inputs, with a live **Will insert** preview of the exact YAML as you change them, and a copy button. A **Raw YAML** toggle shows the original template. **Details** on a hover opens the same panel.
 
 ### Complete as you type
 
 Context-aware completion for component paths, versions, and input names. GitLab CI/CD variables such as `$CI_SERVER_FQDN` and `$CI_PROJECT_PATH` are resolved in component URLs.
 
+- Version completion after `@` lists the newest versions first, marks the latest stable release and any version already used in the file, and preselects the one a plain insert would pin.
+- Picking a component inserts it with an `inputs:` block, each required input as a tab stop, when the include has none yet.
+
 ![Autocompleting a component and picking its version](https://github.com/user-attachments/assets/84e9a936-ed33-471b-8f59-5e8126b23577)
 
 ### Docs on hover
 
-Hover a component to see its description, inputs, defaults, and version status. If a component has no description of its own, the opening paragraph of its `README.md` stands in.
+Hover a component to see its description, inputs, defaults, and version status. If a component has no description of its own, the opening paragraph of its `README.md` stands in. The hover ends with actions: **Update to `X.Y.Z`** when a newer stable release exists, **Details** to open the details panel, and **Open in GitLab**.
 
 ![Hovering a component and one of its inputs](https://github.com/user-attachments/assets/4c945758-e077-4890-8285-cf69dfb16891)
 
 ### Inputs that check themselves
 
-Inputs are checked as you type. Unknown names and missing required inputs get flagged, with Quick Fixes to add what's missing.
+Inputs are checked as you type. Unknown names and missing required inputs get flagged, with Quick Fixes to add what's missing. A mistyped input name gets the closest matches as ranked rename suggestions, best first.
+
+- **Fix all** applies every clear-cut fix in the file at once: renames with a single obvious match, and placeholders for missing required inputs. It never bumps versions. To run it on save, add this to your settings:
+
+  ```json
+  "editor.codeActionsOnSave": { "source.fixAll.gitlabComponents": "explicit" }
+  ```
+
+- A **status bar** item counts the components in the current CI file and how many have updates. Click it to update them all.
+- A **code lens** above each include shows the component name, **Update to `X.Y.Z`**, **Details**, and how many required inputs are missing. Turn it off with `gitlabComponentHelper.codeLens.enabled`.
 
 ```yaml
 include:
@@ -93,8 +134,8 @@ include:
 When a component is pinned to a semantic version (`X.Y.Z`, optionally `v`-prefixed), the extension checks for a newer **stable** release:
 
 - Hover shows `✓ up to date` or `⚠️ update available` next to your version.
-- An outdated pin gets a warning squiggle with an **Update to `X.Y.Z`** Quick Fix (`Ctrl+.` / `Cmd+.`).
-- **GitLab CI: Update All Component Versions to Latest** bumps every outdated pin in the file at once.
+- An outdated pin gets an information squiggle (change it with `gitlabComponentHelper.versionCheck.severity`) with an **Update to `X.Y.Z`** Quick Fix (`Ctrl+.` / `Cmd+.`).
+- **GitLab Components: Update All Component Versions to Latest** bumps every outdated pin in the file at once.
 
 ![Updating an outdated pin with a Quick Fix, then updating the rest](https://github.com/user-attachments/assets/85ecce79-7187-42b3-9b97-c88437026e1c)
 
@@ -126,7 +167,7 @@ Job `before_script`, `script` and `after_script` blocks are coloured as shell, t
 
 ### Private components
 
-Add a private project or group with **GitLab CI: Add Component Project/Group**. You enter a token once per GitLab instance, and it's reused for everything on that instance.
+Add a private project or group with **GitLab Components: Add Component Project/Group**. You enter a token once per GitLab instance, and it's reused for everything on that instance.
 
 - Tokens live in VS Code **SecretStorage**: encrypted, never in plain text or settings files.
 - They're only sent to the instance you added them for.
@@ -136,7 +177,7 @@ Add a private project or group with **GitLab CI: Add Component Project/Group**. 
 
 ### Fast on big catalogs
 
-Component data is cached (one hour by default) and API calls are batched, so large groups stay responsive.
+Component data is cached (one hour by default) and API calls are batched, so large groups stay responsive. The extension does nothing on the network until you open a GitLab CI file or run a command that needs components, and the browser code loads only when you open it.
 
 ### Let Copilot fix your components (beta)
 
@@ -216,7 +257,7 @@ When a component or project has no description, the browser and hover use the op
 
 ## Commands
 
-Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type **GitLab CI**.
+Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type **GitLab Components**.
 
 | Command | What it does |
 | --- | --- |
@@ -228,7 +269,7 @@ Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type **GitLab CI**
 | **Reset Cache** | Clear all cached data |
 | **Show Cache Status** | Show cache info and stats |
 
-For debugging there's also **Debug Cache (Detailed)**, **Show Performance Statistics**, and **Test Providers**.
+The debugging commands `gitlab-component-helper.debugCache`, `gitlab-component-helper.showPerformanceStats` and `gitlab-component-helper.testProviders` are hidden from the palette. They still run if you bind them to a key.
 
 ## Settings reference
 
@@ -243,7 +284,8 @@ Every setting is also editable from the Settings UI under **GitLab Component Hel
 | `gitlabComponentHelper.componentSources` | array | _see [Configuration](#configuration)_ | GitLab repositories with reusable components. Each item takes `name`, `path`, `gitlabInstance`, and optionally a `discovery` block or a `tagPattern` (see the advanced guides). |
 | `gitlabComponentHelper.additionalFileGlobs` | array | `[]` | Extra GitLab CI file globs, merged with the built-in defaults. Patterns match at any depth (e.g. `ci/*.yml` → `**/ci/*.yml`). |
 | `gitlabComponentHelper.versionCheck.enabled` | boolean | `true` | Warn when a component pinned to a semantic version has a newer stable release. Checked on open/save. |
-| `gitlabComponentHelper.versionCheck.severity` | string | `warning` | Severity of the "newer version available" diagnostic. One of `warning`, `information`. |
+| `gitlabComponentHelper.versionCheck.severity` | string | `information` | Severity of the "newer version available" diagnostic. One of `warning`, `information`. |
+| `gitlabComponentHelper.codeLens.enabled` | boolean | `true` | Show a code lens above each component include with its name, an update to the latest version, a details link, and a count of missing required inputs. |
 | `gitlabComponentHelper.mcp.enabled` | boolean | `false` | Offer the bundled [MCP server](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/mcp.md) to Copilot Chat and other in-editor AI clients. When one starts it, it gets your workspace folders and the tokens for your user-level instances. Application scope only. |
 | `gitlabComponentHelper.versionPreferences` | object | `{}` | Version offered per component, keyed by `<instance>/<project path>/<component>`: a version, or `~latest` for the highest stable version. Set via **Set as Default Version** or **Always Use Latest** in the Component Browser. |
 | `gitlabComponentHelper.cacheTime` | number | `3600` | Component cache lifetime, in seconds. |
@@ -256,7 +298,7 @@ Every setting is also editable from the Settings UI under **GitLab Component Hel
 | `gitlabComponentHelper.discovery.maxDepth` | number | `1` | Subdirectory depth to recurse under each root. Range `0`–`3`. |
 | `gitlabComponentHelper.discovery.filePatterns` | array | `["*.yml", "*.yaml"]` | Filename globs for template files (filename only, no path globs). |
 | `gitlabComponentHelper.discovery.templateFileNames` | array | `["template.yml", "template.yaml"]` | Filenames recognised inside per-component subfolders. |
-| `gitlabComponentHelper.gitlabToken` | string | `""` | **Deprecated.** Stores tokens in plain text. Use **GitLab CI: Add Component Project/Group** instead. |
+| `gitlabComponentHelper.gitlabToken` | string | `""` | **Deprecated.** Stores tokens in plain text. Use **GitLab Components: Add Component Project/Group** instead. |
 
 </details>
 
@@ -274,7 +316,7 @@ Check that the file's language mode is YAML and that at least one component sour
 <summary><strong>HTTP 401 or "token expired"</strong></summary>
 <br>
 
-The token is expired or invalid. Re-add it with **GitLab CI: Add Component Project/Group**, or use the **Update Token** action in the error view. Make sure it has the **`read_api`** scope and at least **Reporter** access.
+The token is expired or invalid. Re-add it with **GitLab Components: Add Component Project/Group**, or use the **Update Token** action in the error view. Make sure it has the **`read_api`** scope and at least **Reporter** access.
 
 </details>
 
@@ -282,7 +324,7 @@ The token is expired or invalid. Re-add it with **GitLab CI: Add Component Proje
 <summary><strong>Version dropdown won't load</strong></summary>
 <br>
 
-Check that you can reach the GitLab instance, verify the token and its permissions, then run **GitLab CI: Refresh Components Cache**.
+Check that you can reach the GitLab instance, verify the token and its permissions, then run **GitLab Components: Refresh Components Cache**.
 
 </details>
 

@@ -77,7 +77,7 @@ export async function bootstrap(argv: readonly string[], env: NodeJS.ProcessEnv,
   const logger = Logger.getInstance();
   logger.reloadLogLevel();
   warnings.forEach((message) => logger.warn(`[MCP] ${message}`, 'MCP'));
-  getComponentCacheManager({ eagerRefresh: false });
+  void getComponentCacheManager({ eagerRefresh: false }).ensureInitialized();
   const seedFile = env[CACHE_SEED_ENV];
   const specCache = createSpecCache({
     storage,
