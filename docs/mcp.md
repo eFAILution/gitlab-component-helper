@@ -33,7 +33,7 @@ When an in-editor AI client starts the server, it gets:
 - your workspace folders as its roots (with no folder open, no server is offered)
 - your `gitlabComponentHelper.*` settings. Network, cache, and logging settings come from your user settings only;
   a workspace's `.vscode/settings.json` can only change catalog and checking settings
-- the tokens you saved with **GitLab CI: Add Component Project/Group**, for the instances in your token list and in your
+- the tokens you saved with **GitLab Components: Add Component Project/Group**, for the instances in your token list and in your
   **user** `componentSources` setting (never instances named only by workspace or folder settings)
 - a copy of the extension's component cache, so it can answer specs the editor already has without fetching them
 
