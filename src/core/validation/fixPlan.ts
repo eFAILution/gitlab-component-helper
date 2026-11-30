@@ -110,7 +110,7 @@ export function planMissingInputsEdit(
 /** Whether {@link planFixes} would produce an edit for this item. */
 function isFixable({ metadata }: FixableItem, options: FixPlanOptions): boolean {
   if (metadata?.code === 'unknown-input') return Boolean(metadata.suggestion);
-  if (metadata?.code === 'missing-required-input') return true;
+  if (metadata?.code === 'missing-required-input' || metadata?.code === 'component-url-scheme') return true;
   return options.includeVersionUpdates && metadata?.code === 'outdated-component-version';
 }
 
@@ -131,6 +131,12 @@ function versionEdit(item: FixableItem): PlannedEdit[] {
   return [{ ...range, newText: metadata.latestVersion }];
 }
 
+function schemeEdit(item: FixableItem): PlannedEdit[] {
+  const { metadata, range } = item;
+  if (metadata?.code !== 'component-url-scheme') return [];
+  return [{ ...range, newText: '' }];
+}
+
 function missingInputEdits(lines: readonly string[], items: readonly FixableItem[]): PlannedEdit[] {
   const byLine = new Map<number, MissingRequiredInputMetadata[]>();
   for (const { metadata, range } of items) {
@@ -141,12 +147,13 @@ function missingInputEdits(lines: readonly string[], items: readonly FixableItem
 }
 
 /**
- * Every edit that fixes the items unambiguously: renames to a single clear suggestion, missing required inputs
- * added as placeholders, and (when asked) version bumps. Sorted bottom to top so no edit shifts another's position.
+ * Every edit that fixes the items unambiguously: renames to a single clear suggestion, a `https://` dropped from a
+ * component path, missing required inputs added as placeholders, and (when asked) version bumps. Sorted bottom to top so no edit shifts another's position.
  */
 export function planFixes(lines: readonly string[], items: readonly FixableItem[], options: FixPlanOptions): PlannedEdit[] {
   const edits = [
     ...items.flatMap(renameEdit),
+    ...items.flatMap(schemeEdit),
     ...missingInputEdits(lines, items),
     ...(options.includeVersionUpdates ? items.flatMap(versionEdit) : []),
   ];

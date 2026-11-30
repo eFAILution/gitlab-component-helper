@@ -15,6 +15,7 @@ import { splitDocumentLines, wholeLineRange, type Finding } from './findings';
 import { findLineForComponent } from './includeLines';
 import { validateLocalInclude, unknownInputRange } from './validateLocalInclude';
 import { closestInput } from './closestInputs';
+import { COMPONENT_SCHEME_REGEX, matchComponentValue } from '../../utils/componentReference';
 
 const logger = Logger.getInstance();
 
@@ -112,6 +113,36 @@ export async function validateIncludes(input: ValidateIncludesInput): Promise<Fi
   return pass.findings;
 }
 
+/**
+ * An error for a `component:` value written with `https://`, which GitLab rejects ("the component path is not
+ * supported"). The range covers just the scheme so the fix deletes it; when the value can't be found on its line
+ * (flow-style includes), the finding covers the line and offers no edit.
+ */
+function componentSchemeFinding(pass: ValidationPass, includeIndex: number, componentUrl: string): Finding | null {
+  const scheme = COMPONENT_SCHEME_REGEX.exec(componentUrl)?.[0];
+  if (!scheme) return null;
+
+  const { input, includes, documentLines } = pass;
+  const line = findLineForComponent(documentLines, includes, includeIndex);
+  const fixed = componentUrl.slice(scheme.length);
+  const message = `GitLab doesn't accept '${scheme}' in a component path. Write it as '${fixed}'.`;
+  const match = matchComponentValue(documentLines[line] ?? '');
+  if (!match?.value.startsWith(scheme)) {
+    return { code: 'component-url-scheme', severity: 'error', message, file: input.file, range: wholeLineRange(documentLines, line) };
+  }
+
+  const range = { line, startCol: match.start, endCol: match.start + scheme.length };
+  return {
+    code: 'component-url-scheme',
+    severity: 'error',
+    message,
+    file: input.file,
+    range,
+    metadata: { code: 'component-url-scheme', componentUrl, scheme },
+    suggestedEdits: [{ file: input.file, range, newText: '', title: `Remove '${scheme}'` }],
+  };
+}
+
 async function validateComponentInclude(
   pass: ValidationPass,
   include: IncludeEntry,
@@ -122,6 +153,9 @@ async function validateComponentInclude(
   logger.debug(`[ValidationProvider] Processing component ${includeIndex + 1}/${includes.length}: ${componentUrl}`, 'ValidationProvider');
   // Only the input names: values can be YAML aliases that expand to huge trees if serialized.
   logger.debug(`[ValidationProvider] Include inputs: ${Object.keys(include.inputs ?? {}).join(', ')}`, 'ValidationProvider');
+
+  const schemeFinding = componentSchemeFinding(pass, includeIndex, componentUrl);
+  if (schemeFinding) findings.push(schemeFinding);
 
   const resolved = await input.resolveReference(componentUrl);
   if (!resolved.resolved) {
