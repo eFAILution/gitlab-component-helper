@@ -96,9 +96,9 @@ Hover a component to see its description, inputs, defaults, and version status. 
 
 ### Inputs that check themselves
 
-Inputs are checked as you type. Unknown names and missing required inputs get flagged, with Quick Fixes to add what's missing. A mistyped input name gets the closest matches as ranked rename suggestions, best first.
+Inputs are checked as you type. Unknown names and missing required inputs get flagged, with Quick Fixes to add what's missing. A mistyped input name gets the closest matches as ranked rename suggestions, best first. A component path written with `https://` is flagged too, since GitLab rejects it, with a Quick Fix that removes the scheme.
 
-- **Fix all** applies every clear-cut fix in the file at once: renames with a single obvious match, and placeholders for missing required inputs. It never bumps versions. To run it on save, add this to your settings:
+- **Fix all** applies every clear-cut fix in the file at once: renames with a single obvious match, a `https://` dropped from a component path, and placeholders for missing required inputs. It never bumps versions. To run it on save, add this to your settings:
 
   ```json
   "editor.codeActionsOnSave": { "source.fixAll.gitlabComponents": "explicit" }

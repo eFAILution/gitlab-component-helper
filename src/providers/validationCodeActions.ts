@@ -10,6 +10,7 @@ import { DIAGNOSTIC_SOURCE } from './findingToDiagnostic';
 import { ALL_FIXES, buildFixAllEdit } from './fixAllEdit';
 import { readDiagnosticMetadata } from './validationMetadata';
 import type {
+  ComponentUrlSchemeMetadata,
   MissingRequiredInputMetadata,
   OutdatedComponentVersionMetadata,
   UnknownInputMetadata,
@@ -123,6 +124,17 @@ function outdatedVersionFix(
   return action;
 }
 
+function removeSchemeFix(
+  document: vscode.TextDocument,
+  diagnostic: vscode.Diagnostic,
+  metadata: ComponentUrlSchemeMetadata
+): vscode.CodeAction {
+  // The diagnostic range covers exactly the scheme, so deleting it leaves the reference GitLab expects.
+  const action = replaceFix(document, diagnostic, `Remove '${metadata.scheme}'`, '');
+  action.isPreferred = true;
+  return action;
+}
+
 function unresolvedVariablesFixes(diagnostic: vscode.Diagnostic, isNonGitlabRepo: boolean): vscode.CodeAction[] {
   if (isNonGitlabRepo) {
     return [commandFix('GitLab Component Helper requires a GitLab repository', 'vscode.open', [vscode.Uri.parse(GITLAB_COMPONENTS_DOCS)], diagnostic)];
@@ -163,6 +175,8 @@ function fixesForDiagnostic(
     }
     case 'outdated-component-version':
       return [outdatedVersionFix(document, diagnostic, metadata)];
+    case 'component-url-scheme':
+      return [removeSchemeFix(document, diagnostic, metadata)];
     case 'unresolved-variables':
       return unresolvedVariablesFixes(diagnostic, metadata.isNonGitlabRepo ?? false);
     case 'component-fetch-failed':

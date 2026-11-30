@@ -16,6 +16,7 @@ const MESSAGES: Record<string, string> = {
   'component-auth-failed': 'GitLab refused the request (missing, invalid, or expired token), so the inputs were not checked.',
   'local-include-not-found': 'The local include file was not found or could not be read.',
   'outdated-component-version': 'A newer stable version of the component is available.',
+  'component-url-scheme': 'The component reference starts with https://, which GitLab rejects. Remove the scheme.',
 };
 
 // An unknown input this close to exactly one declared input is probably a typo of it.
@@ -72,6 +73,9 @@ function details(metadata: FindingMetadata | undefined): Record<string, unknown>
       currentVersion: cleanName(metadata.currentVersion),
       latestVersion: cleanName(metadata.latestVersion),
     };
+  }
+  if (metadata.code === 'component-url-scheme') {
+    return { reference: reference(metadata.componentUrl) };
   }
   return {
     reference: reference(metadata.componentUrl),

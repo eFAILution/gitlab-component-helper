@@ -51,6 +51,17 @@ suite('fixPlan', () => {
     assert.deepStrictEqual(planFixes(WITH_INPUTS, items, { includeVersionUpdates: true }).map(e => e.newText), ['stage', '2.0.0']);
   });
 
+  test('planFixes drops a https:// scheme, also in fix-all', () => {
+    const lines = ['include:', '  - component: https://gitlab.com/g/p/deploy@1.0.0'];
+    const items: FixableItem[] = [
+      { range: { line: 1, startCol: 15, endCol: 23 }, metadata: { code: 'component-url-scheme', componentUrl: 'https://gitlab.com/g/p/deploy@1.0.0', scheme: 'https://' } },
+    ];
+
+    assert.deepStrictEqual(planFixes(lines, items, { includeVersionUpdates: false }), [
+      { line: 1, startCol: 15, endCol: 23, newText: '' },
+    ]);
+  });
+
   test('planFixes groups missing inputs per include and orders edits bottom to top', () => {
     const items: FixableItem[] = [
       { range: { line: 1, startCol: 0, endCol: 10 }, metadata: missing('env') },
