@@ -8,6 +8,7 @@ tests/**
 esbuild.js
 esbuild.mcp.js
 esbuild.panels.js
+esbuild.shellcheck.js
 
 # TypeScript files (compiled to out/)
 **/*.map

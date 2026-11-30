@@ -1,6 +1,7 @@
 /**
  * Rules for what may sit in the activation bundle. The panel code and the `yaml` package are only needed once a panel
- * opens, so they live in out/panels.js. A static import from the activation path would pull them back in.
+ * opens, so they live in out/panels.js; the CI script extractor and its own copy of `yaml` live in out/shellcheck.js.
+ * A static import from the activation path would pull them back in.
  */
 
 /** Input paths (as esbuild's metafile spells them) that must not be in the main bundle. */
@@ -12,6 +13,7 @@ const PANEL_ONLY_PATTERNS = [
   /^src\/providers\/componentInserter\.ts$/,
   /^src\/providers\/componentInsertionPoint\.ts$/,
   /^src\/webview\/(ui|views)\//,
+  /^src\/utils\/(shellScriptExtractor|scriptVariables|ciYamlNodes)\.ts$/,
 ];
 
 /**
@@ -21,7 +23,8 @@ const PANEL_ONLY_PATTERNS = [
 function findBundleViolations(mainInputs) {
   return mainInputs
     .filter((input) => PANEL_ONLY_PATTERNS.some((pattern) => pattern.test(input)))
-    .map((input) => `${input} is panel-only code but is in out/extension.js. Load it through src/panelsLoader.ts.`);
+    .map((input) => `${input} is lazily loaded code but is in out/extension.js. Load it through src/panelsLoader.ts `
+      + 'or src/shellcheckLoader.ts.');
 }
 
 module.exports = { findBundleViolations, PANEL_ONLY_PATTERNS };
