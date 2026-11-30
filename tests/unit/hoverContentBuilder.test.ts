@@ -86,7 +86,7 @@ suite('buildComponentHoverMarkdown, body', () => {
       }),
       HOVER_CONTEXT,
     );
-    assert.ok(md.includes('Deploys a service to the target environment\n\n- `environment` string, **required** · Target environment\n- `replicas` number = `3` · Number of replicas'), md);
+    assert.ok(md.includes('Deploys a service to the target environment\n\n- **environment** *string, required* · Target environment\n- **replicas** *number* = `3` · Number of replicas'), md);
     assert.ok(!md.includes('|'), md);
   });
 

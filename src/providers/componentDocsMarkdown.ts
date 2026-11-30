@@ -13,24 +13,31 @@ function singleLine(text: string): string {
   return neutralizeCommandLinks(text.replace(/\s+/g, ' ').trim());
 }
 
-/** `= \`value\`` for a declared default, rendered the way YAML shows it. */
+/** Characters that would start markdown formatting inside a bold or italic span. */
+const MARKDOWN_SPECIAL = /[\\`*_[\]<>~|#]/g;
+
+/** Remote text shown inside `**…**` or `*…*`, with markdown characters escaped so it renders as written. */
+function plainText(text: string): string {
+  return neutralizeCommandLinks(text).replace(MARKDOWN_SPECIAL, (char) => `\\${char}`);
+}
+
+/** `= \`value\`` for a declared default, rendered the way YAML shows it. An empty string shows as `""`. */
 function renderDefault(value: ParameterDefault): string {
   const text = Array.isArray(value) ? `[${value.join(', ')}]` : String(value);
-  return `= \`${text.replace(/`/g, "'")}\``;
+  return `= \`${(text || '""').replace(/`/g, "'")}\``;
 }
 
 /**
- * One input as a markdown list item: `name` type, **required** or `= default`, then the description.
+ * One input as a markdown list item. Each part has its own style so they read apart at a glance: the name in bold, the
+ * type (and whether it's required) in italics, the default in code, then the description.
+ *
+ * `- **env** *string, required* · Target` or `- **debug** *boolean* = \`false\` · Debug mode`
  */
 export function buildInputLine(param: ComponentParameter): string {
-  const type = param.type || DEFAULT_INPUT_TYPE;
-  const state = param.required
-    ? '**required**'
-    : param.default !== undefined
-      ? renderDefault(param.default)
-      : undefined;
-  const separator = param.required ? ', ' : ' ';
-  const head = state ? `\`${param.name}\` ${type}${separator}${state}` : `\`${param.name}\` ${type}`;
+  const type = plainText(param.type || DEFAULT_INPUT_TYPE);
+  const typeLabel = param.required ? `*${type}, required*` : `*${type}*`;
+  const defaultLabel = !param.required && param.default !== undefined ? ` ${renderDefault(param.default)}` : '';
+  const head = `**${plainText(param.name)}** ${typeLabel}${defaultLabel}`;
   const description = singleLine(param.description ?? '');
   return description ? `- ${head} · ${description}` : `- ${head}`;
 }
