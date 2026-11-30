@@ -13,8 +13,11 @@ function singleLine(text: string): string {
   return neutralizeCommandLinks(text.replace(/\s+/g, ' ').trim());
 }
 
-/** Characters that would start markdown formatting inside a bold or italic span. */
-const MARKDOWN_SPECIAL = /[\\`*_[\]<>~|#]/g;
+/**
+ * Characters that would start markdown formatting inside a bold or italic span. `_` is left alone: input names use it
+ * inside words (`chart_name`), where it never starts emphasis, and escaping it would hide the name from plain-text search.
+ */
+const MARKDOWN_SPECIAL = /[\\`*[\]<>~|#]/g;
 
 /** Remote text shown inside `**…**` or `*…*`, with markdown characters escaped so it renders as written. */
 function plainText(text: string): string {

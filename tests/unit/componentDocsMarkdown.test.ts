@@ -40,12 +40,12 @@ suite('buildInputLine', () => {
 
   test('an empty default shows as "" instead of an empty code span', () => {
     const line = buildInputLine({ name: 'extra_args', description: '', required: false, type: 'string', default: '' });
-    assert.strictEqual(line, '- **extra\\_args** *string* = `""`');
+    assert.strictEqual(line, '- **extra_args** *string* = `""`');
   });
 
   test('markdown characters in a name or type are escaped so they cannot change the formatting', () => {
     const line = buildInputLine({ name: 'a*b_c', description: '', required: true, type: '[x](y)' });
-    assert.strictEqual(line, '- **a\\*b\\_c** *\\[x\\](y), required*');
+    assert.strictEqual(line, '- **a\\*b_c** *\\[x\\](y), required*');
   });
 });
 
