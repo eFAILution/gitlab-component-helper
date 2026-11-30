@@ -2,20 +2,29 @@
  * Read the `spec.inputs` of a GitLab component template as `ComponentParameter[]`. Remote templates and local includes
  * both read their inputs through here, so the two agree on every input.
  *
- * The text is converted twice: with the core schema for typed values (`false`, `8080`, `[a, b]`), and with the failsafe
+ * The text is loaded twice: with the core schema for typed values (`false`, `8080`, `[a, b]`), and with the failsafe
  * schema, where every scalar stays the text it was written as. A `string` input takes its values from the second (see
- * {@link stringDefault}). Both conversions apply `<<` merge keys, as GitLab (Ruby's Psych) does.
+ * {@link stringDefault}). Both loads apply `<<` merge keys, as GitLab (Ruby's Psych) does.
+ *
+ * Uses js-yaml rather than the `yaml` package, which is kept out of the activation bundle (`scripts/bundleBoundary.js`).
  */
 
-import { isMap, parseAllDocuments } from 'yaml';
+import * as yaml from 'js-yaml';
 import { isParameterDefault } from './parameterDefaultShape';
-import { isYamlNode, MAX_YAML_ALIASES, type YamlNode } from '../utils/yamlParser';
+import {
+  countYamlAliases,
+  GITLAB_CI_LITERAL_SCHEMA,
+  GITLAB_CI_SCHEMA,
+  isYamlNode,
+  MAX_YAML_ALIASES,
+  type YamlNode,
+} from '../utils/yamlParser';
 import type { ComponentParameter, ParameterDefault } from '../types/git-component';
 
 type OptionValue = string | number | boolean;
 
 export type SpecReadResult =
-  /** The text isn't valid YAML, or expands past the alias limit. */
+  /** The text isn't valid YAML, or holds more than {@link MAX_YAML_ALIASES} aliases. */
   | { kind: 'invalid'; reason: string }
   /** No document declares `spec`. */
   | { kind: 'no-spec' }
@@ -27,21 +36,6 @@ function isOptionList(value: unknown): value is OptionValue[] {
     Array.isArray(value) &&
     value.every((v) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
   );
-}
-
-/**
- * Convert the first document declaring `spec` to plain JS. Only that document is converted, so anchors reused across
- * the job documents never count towards the alias limit.
- *
- * @returns `undefined` when no document declares `spec`.
- * @throws When any document isn't valid YAML, or the spec document expands past {@link MAX_YAML_ALIASES}.
- */
-function toPlainSpecDocument(text: string, schema: 'core' | 'failsafe'): unknown {
-  const docs = parseAllDocuments(text, { merge: true, schema });
-  const error = 'empty' in docs ? docs.errors[0] : docs.flatMap((d) => d.errors)[0];
-  if (error) throw error;
-  const specDoc = docs.find((d) => isMap(d.contents) && d.contents.has('spec'));
-  return specDoc?.toJS({ maxAliasCount: MAX_YAML_ALIASES });
 }
 
 function inputsOf(doc: unknown): YamlNode | undefined {
@@ -101,18 +95,24 @@ function mapInputs(typedInputs: YamlNode, literalInputs: YamlNode | undefined): 
  * @param text - YAML text holding one or more documents.
  */
 export function readSpecInputs(text: string): SpecReadResult {
-  let typedDoc: unknown;
-  let literalDoc: unknown;
+  const aliasCount = countYamlAliases(text);
+  if (aliasCount > MAX_YAML_ALIASES) {
+    return { kind: 'invalid', reason: `${aliasCount} YAML aliases, over the limit of ${MAX_YAML_ALIASES}` };
+  }
+
+  let typedDocs: unknown[];
+  let literalDocs: unknown[];
   try {
-    typedDoc = toPlainSpecDocument(text, 'core');
-    literalDoc = toPlainSpecDocument(text, 'failsafe');
+    typedDocs = yaml.loadAll(text, { schema: GITLAB_CI_SCHEMA });
+    literalDocs = yaml.loadAll(text, { schema: GITLAB_CI_LITERAL_SCHEMA });
   } catch (error) {
     return { kind: 'invalid', reason: error instanceof Error ? error.message : String(error) };
   }
 
-  if (typedDoc === undefined) return { kind: 'no-spec' };
+  const index = typedDocs.findIndex((d) => isYamlNode(d) && 'spec' in d);
+  if (index === -1) return { kind: 'no-spec' };
 
-  const typedInputs = inputsOf(typedDoc);
+  const typedInputs = inputsOf(typedDocs[index]);
   if (!typedInputs) return { kind: 'spec', inputs: null };
-  return { kind: 'spec', inputs: mapInputs(typedInputs, inputsOf(literalDoc)) };
+  return { kind: 'spec', inputs: mapInputs(typedInputs, inputsOf(literalDocs[index])) };
 }

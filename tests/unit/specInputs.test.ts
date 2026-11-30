@@ -2,6 +2,7 @@
 import * as assert from 'node:assert/strict';
 import { readSpecInputs } from '../../src/parsers/specInputs';
 import { parseLocalIncludeText } from '../../src/core/localInclude';
+import { MAX_YAML_ALIASES } from '../../src/utils/yamlParser';
 import type { ComponentParameter } from '../../src/types/git-component';
 
 /** The inputs `readSpecInputs` finds in `text`, by name; fails the test unless it reads a spec with inputs. */
@@ -61,13 +62,24 @@ job:
     assert.deepEqual(result.kind === 'spec' ? result.inputs?.map((p) => p.name) : null, ['stage']);
   });
 
-  test('refuses a spec document that expands past the alias limit', () => {
-    let text = `${SPEC}l0: &a0 [x]\n`;
+  test('refuses a template with more aliases than the limit', () => {
+    const aliases = Array(MAX_YAML_ALIASES + 1).fill('*a').join(', ');
+
+    assert.equal(readSpecInputs(`${SPEC}a: &a x\nlist: [${aliases}]\n`).kind, 'invalid');
+  });
+
+  test('reads an alias bomb under the limit without expanding it', () => {
+    let text = `l0: &a0 [x]\n`;
     for (let i = 1; i < 10; i++) {
       text += `l${i}: &a${i} [${Array(9).fill(`*a${i - 1}`).join(', ')}]\n`;
     }
+    text += `spec:\n  inputs:\n    bomb:\n      type: array\n      default: *a9\n`;
 
-    assert.equal(readSpecInputs(text).kind, 'invalid');
+    const byName = inputsByName(text);
+
+    // Nested lists aren't a default any input can take, so nothing walks into the expansion.
+    assert.equal(byName['bomb'].default, undefined);
+    assert.equal(byName['bomb'].required, false);
   });
 
   test('a spec with no `inputs` mapping reads as a spec with no inputs', () => {
