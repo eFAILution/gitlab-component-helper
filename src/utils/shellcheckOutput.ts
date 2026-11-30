@@ -211,9 +211,43 @@ function contentIndex(starts: number[], line: number, column: number): number | 
   return start === undefined ? undefined : start + Math.max(column - 1, 0);
 }
 
+/** A heredoc operator and its delimiter; group 1 is `-` for `<<-`, group 3 the delimiter word. */
+const HEREDOC_START = /(?<!<)<<(-?)[ \t]*(["']?)([A-Za-z_][A-Za-z0-9_]*)\2/g;
+
 /**
- * The content index where a disable directive for a finding on `line` can go: the start of that line, moved up past
- * lines it continues with a trailing backslash, since a comment line would break the continuation.
+ * @param unit - The lint unit.
+ * @param starts - Its line starts.
+ * @param index - 0-based line of the finding.
+ * @param block - The literal block holding the finding.
+ * @returns The 0-based line whose command opened the heredoc `index` is in (body or terminator), or `undefined`.
+ */
+function heredocOpener(unit: LintUnit, starts: number[], index: number, block: ContentRange): number | undefined {
+  const lineAt = (i: number): string => unit.content.slice(starts[i], (starts[i + 1] ?? unit.content.length + 1) - 1);
+  let first = index;
+  while (first > 0 && starts[first - 1] >= block.start) first--;
+
+  const pending: { delimiter: string; stripTabs: boolean }[] = [];
+  let opener: number | undefined;
+  for (let i = first; i < index; i++) {
+    const text = lineAt(i);
+    const current = pending[0];
+    if (current) {
+      if ((current.stripTabs ? text.replace(/^\t+/, '') : text) === current.delimiter) pending.shift();
+      if (pending.length === 0) opener = undefined;
+      continue;
+    }
+    for (const match of text.matchAll(HEREDOC_START)) {
+      pending.push({ delimiter: match[3], stripTabs: match[1] === '-' });
+      opener = i;
+    }
+  }
+  return pending.length > 0 ? opener : undefined;
+}
+
+/**
+ * The content index where a disable directive for a finding on `line` can go: the start of the command's line (the
+ * heredoc's opening line for a finding in its body), moved up past lines it continues with a trailing backslash, since
+ * a comment line inside a heredoc or a continuation would change the script.
  *
  * @param unit - The lint unit.
  * @param starts - Its line starts.
@@ -222,7 +256,7 @@ function contentIndex(starts: number[], line: number, column: number): number | 
  * @returns Content index of the first non-blank character of the command's first line.
  */
 function directiveIndex(unit: LintUnit, starts: number[], line: number, block: ContentRange): number {
-  let index = line - 1;
+  let index = heredocOpener(unit, starts, line - 1, block) ?? line - 1;
   while (index > 0 && starts[index - 1] >= block.start) {
     const previous = unit.content.slice(starts[index - 1], starts[index] - 1);
     if (!/\\[ \t]*$/.test(previous)) break;

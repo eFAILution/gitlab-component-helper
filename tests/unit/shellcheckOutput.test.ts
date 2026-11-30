@@ -170,4 +170,36 @@ suite('mapToSource', () => {
     assert.ok(continued.directiveOffset !== undefined);
     assert.ok(source.slice(continued.directiveOffset).startsWith('apt-get install'));
   });
+
+  test('puts the directive above the command that opens a heredoc, not inside its body', () => {
+    const source = [
+      'build:',
+      '  script:',
+      '    - |',
+      '      cat <<EOF > out.txt',
+      '      $body_var',
+      '      EOF',
+      '      echo $after',
+      '      tool \\',
+      "        --input <<-'END'",
+      '      \t$quoted',
+      '      \tEND',
+    ].join('\n');
+    const unit = extractLintUnits(source)[0];
+    // Content lines: 1 "cat <<EOF > out.txt", 2 "$body_var", 3 "EOF", 4 "echo $after", 5 "tool \",
+    // 6 "  --input <<-'END'", 7 "\t$quoted", 8 "\tEND".
+    const [inBody, afterHeredoc, inContinuedHeredoc] = mapToSource(unit, [
+      comment({ line: 2, endLine: 2, column: 1, endColumn: 10 }),
+      comment({ line: 4, endLine: 4, column: 6, endColumn: 12 }),
+      comment({ line: 7, endLine: 7, column: 2, endColumn: 9 }),
+    ]);
+    const directiveLine = (finding: { directiveOffset?: number }): string => {
+      assert.ok(finding.directiveOffset !== undefined);
+      return source.slice(finding.directiveOffset).split('\n')[0];
+    };
+
+    assert.equal(directiveLine(inBody), 'cat <<EOF > out.txt');
+    assert.equal(directiveLine(afterHeredoc), 'echo $after');
+    assert.equal(directiveLine(inContinuedHeredoc), 'tool \\');
+  });
 });

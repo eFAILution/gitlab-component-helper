@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { CONFIG_DEFAULTS } from '../core/config/defaults';
 import { isGitLabCIFile } from '../utils/gitlabCiFileMatcher';
 import { Logger } from '../utils/logger';
+import { runLintPool } from '../utils/lintPool';
 import { loadShellCheck } from '../shellcheckLoader';
 import type { LintUnit } from '../utils/shellScriptExtractor';
 import {
@@ -74,21 +75,24 @@ function readSettings(): Settings {
 
 /**
  * Runs ShellCheck with `input` on stdin. ShellCheck exits non-zero when it has findings, so any run that produced
- * output counts as success.
+ * output counts as success, unless the process was killed by the timeout or `signal`.
  *
  * @param command - Binary name or path.
  * @param args - ShellCheck arguments.
  * @param input - Script to lint.
+ * @param signal - Aborting it kills the process.
  * @returns ShellCheck's stdout.
  */
-function runShellcheck(command: string, args: string[], input: string): Promise<string> {
+function runShellcheck(command: string, args: string[], input: string, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(
       command,
       args,
-      { timeout: RUN_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8' },
+      { timeout: RUN_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', signal },
       (error, stdout) => {
-        if (error?.code === 'ENOENT') reject(new ShellcheckNotFoundError(command));
+        if (signal.aborted) reject(signal.reason);
+        else if (error?.code === 'ENOENT') reject(new ShellcheckNotFoundError(command));
+        else if (error?.killed) reject(error);
         else if (stdout) resolve(stdout);
         else if (error) reject(error);
         else resolve('');
@@ -135,6 +139,8 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
   private readonly diagnostics = vscode.languages.createDiagnosticCollection('gitlab-component-helper-shellcheck');
   private readonly directiveTargets = new Map<string, DirectiveTargets>();
   private readonly timeouts = new Map<string, NodeJS.Timeout>();
+  /** The in-flight lint per document; replaced, and the old one aborted, when the document changes. */
+  private readonly runs = new Map<string, AbortController>();
   private readonly logger = Logger.getInstance();
   /** Set once the binary is found missing; cleared when settings change so a fixed path is retried. */
   private binaryMissing = false;
@@ -159,7 +165,12 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
           this.lintOpenDocuments();
         }
       }),
-      { dispose: () => this.timeouts.forEach(clearTimeout) },
+      {
+        dispose: () => {
+          this.timeouts.forEach(clearTimeout);
+          this.runs.forEach(run => run.abort());
+        },
+      },
       vscode.languages.registerCodeActionsProvider({ language: 'yaml', scheme: 'file' }, this, {
         providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
       }),
@@ -270,12 +281,13 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
   }
 
   /**
-   * Lints `document` once edits pause, restarting the debounce on each change.
+   * Stops `document`'s in-flight lint, then lints it once edits pause, restarting the debounce on each change.
    *
    * @param document - Edited document.
    */
   private schedule(document: vscode.TextDocument): void {
     const key = document.uri.toString();
+    this.cancelRun(key);
     clearTimeout(this.timeouts.get(key));
     this.timeouts.set(key, setTimeout(() => {
       this.timeouts.delete(key);
@@ -284,12 +296,23 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
   }
 
   /**
-   * Drops a closed document's pending lint, diagnostics and directive positions.
+   * Aborts the document's in-flight lint, if any: no further ShellCheck processes start and running ones are killed.
+   *
+   * @param key - Document URI.
+   */
+  private cancelRun(key: string): void {
+    this.runs.get(key)?.abort();
+    this.runs.delete(key);
+  }
+
+  /**
+   * Drops a closed document's pending and in-flight lint, diagnostics and directive positions.
    *
    * @param document - Closed document.
    */
   private clear(document: vscode.TextDocument): void {
     const key = document.uri.toString();
+    this.cancelRun(key);
     clearTimeout(this.timeouts.get(key));
     this.timeouts.delete(key);
     this.diagnostics.delete(document.uri);
@@ -297,8 +320,8 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
   }
 
   /**
-   * Lints `document` and replaces its diagnostics. Results for an outdated version are dropped; a missing binary
-   * disables linting until settings change.
+   * Lints `document` and replaces its diagnostics, cancelling any lint of it already running. A cancelled or outdated
+   * run leaves the diagnostics alone; a missing binary disables linting until settings change.
    *
    * @param document - Document to lint.
    */
@@ -310,15 +333,21 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
       return;
     }
 
+    const key = document.uri.toString();
+    this.cancelRun(key);
+    const run = new AbortController();
+    this.runs.set(key, run);
+
     const version = document.version;
     const units = loadShellCheck().extractLintUnits(document.getText());
     try {
-      const findings = await this.runAll(units, settings);
+      const findings = await this.runAll(units, settings, run.signal);
       if (document.isClosed || document.version !== version) return;
       const offsets = new Map<string, number>();
       this.diagnostics.set(document.uri, this.toDiagnostics(document, findings, offsets));
-      this.directiveTargets.set(document.uri.toString(), { version, offsets });
+      this.directiveTargets.set(key, { version, offsets });
     } catch (error) {
+      if (run.signal.aborted && !(error instanceof ShellcheckNotFoundError)) return;
       if (error instanceof ShellcheckNotFoundError) {
         this.binaryMissing = true;
         this.diagnostics.delete(document.uri);
@@ -327,30 +356,35 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
       } else {
         this.logger.warn(`[ShellCheckProvider] ShellCheck failed: ${error}`, 'ShellCheckProvider');
       }
+    } finally {
+      if (this.runs.get(key) === run) this.runs.delete(key);
     }
   }
 
   /**
-   * Runs ShellCheck over each unit, at most {@link MAX_CONCURRENT_RUNS} at a time.
+   * Runs ShellCheck over each unit, at most {@link MAX_CONCURRENT_RUNS} at a time. A unit that fails (a timeout,
+   * EACCES) is logged and skipped; a missing binary ends the run.
    *
    * @param units - Lint units for one document.
    * @param settings - Current settings.
+   * @param signal - Aborted when the document changes or closes.
    * @returns Filtered findings positioned in the source.
    */
-  private async runAll(units: LintUnit[], settings: Settings): Promise<SourceFinding[]> {
+  private async runAll(units: LintUnit[], settings: Settings, signal: AbortSignal): Promise<SourceFinding[]> {
     const args = buildShellcheckArgs(settings.options);
-    const results: SourceFinding[][] = [];
-    let next = 0;
-    /** Takes the next unit until none are left; several run side by side. */
-    const worker = async (): Promise<void> => {
-      while (next < units.length) {
-        const unit = units[next++];
-        const stdout = await runShellcheck(settings.command, args, unit.content);
-        const comments = filterGitLabFalsePositives(unit, parseShellcheckJson(stdout), settings.knownVariables);
-        results.push(mapToSource(unit, comments));
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_RUNS, units.length) }, worker));
+    const results = await runLintPool(
+      units,
+      async (unit, unitSignal) => {
+        const stdout = await runShellcheck(settings.command, args, unit.content, unitSignal);
+        return mapToSource(unit, filterGitLabFalsePositives(unit, parseShellcheckJson(stdout), settings.knownVariables));
+      },
+      {
+        concurrency: MAX_CONCURRENT_RUNS,
+        signal,
+        isFatal: error => error instanceof ShellcheckNotFoundError,
+        onError: error => this.logger.warn(`[ShellCheckProvider] ShellCheck failed on one block: ${error}`, 'ShellCheckProvider'),
+      },
+    );
     return results.flat();
   }
 
