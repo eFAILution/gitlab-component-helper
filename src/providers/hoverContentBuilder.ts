@@ -8,7 +8,6 @@
 
 import type { Component } from './componentDetector';
 import type { ComponentParameter } from '../types/git-component';
-import { templateFileUrlForResolved } from '../utils/templateFileUrl';
 import { isCleanSemver, isOutdated } from '../utils/semver';
 import { buildComponentDocsMarkdown } from './componentDocsMarkdown';
 import { neutralizeCommandLinks } from '../utils/markdownSanitize';
@@ -57,17 +56,14 @@ function buildSignatureLine(component: Component, updateTo: string | undefined):
   return `$(package) **${neutralizeCommandLinks(component.name)}**${version}${hint}`;
 }
 
-/** URL of the component's template file (or its project) on GitLab, when the component's origin is known. */
+/**
+ * URL of the component's project on GitLab, for the hover's "Open in GitLab" action. `undefined` when the template
+ * path is known: the `component:` value is then a document link to the template file, and VS Code already shows that
+ * link in the hover, so a second way to the same page would only repeat it.
+ */
 export function gitlabUrlForComponent(component: Component): string | undefined {
-  if (!component.context) return undefined;
-  const { gitlabInstance, path } = component.context;
-  if (!component.templatePath) return `https://${gitlabInstance}/${path}`;
-  return templateFileUrlForResolved({
-    gitlabInstance,
-    projectPath: path,
-    version: component.version,
-    templatePath: component.templatePath,
-  });
+  if (!component.context || component.templatePath) return undefined;
+  return `https://${component.context.gitlabInstance}/${component.context.path}`;
 }
 
 const LINK_BREAKING_CHARS = /[()[\]<>\s]/g;
