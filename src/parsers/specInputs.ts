@@ -7,9 +7,9 @@
  * {@link stringDefault}). Both conversions apply `<<` merge keys, as GitLab (Ruby's Psych) does.
  */
 
-import { parseAllDocuments } from 'yaml';
+import { isMap, parseAllDocuments } from 'yaml';
 import { isParameterDefault } from './parameterDefaultShape';
-import { isYamlNode, type YamlNode } from '../utils/yamlParser';
+import { isYamlNode, MAX_YAML_ALIASES, type YamlNode } from '../utils/yamlParser';
 import type { ComponentParameter, ParameterDefault } from '../types/git-component';
 
 type OptionValue = string | number | boolean;
@@ -29,11 +29,19 @@ function isOptionList(value: unknown): value is OptionValue[] {
   );
 }
 
-function toPlainDocuments(text: string, schema: 'core' | 'failsafe'): unknown[] {
+/**
+ * Convert the first document declaring `spec` to plain JS. Only that document is converted, so anchors reused across
+ * the job documents never count towards the alias limit.
+ *
+ * @returns `undefined` when no document declares `spec`.
+ * @throws When any document isn't valid YAML, or the spec document expands past {@link MAX_YAML_ALIASES}.
+ */
+function toPlainSpecDocument(text: string, schema: 'core' | 'failsafe'): unknown {
   const docs = parseAllDocuments(text, { merge: true, schema });
   const error = 'empty' in docs ? docs.errors[0] : docs.flatMap((d) => d.errors)[0];
   if (error) throw error;
-  return docs.map((d) => d.toJS());
+  const specDoc = docs.find((d) => isMap(d.contents) && d.contents.has('spec'));
+  return specDoc?.toJS({ maxAliasCount: MAX_YAML_ALIASES });
 }
 
 function inputsOf(doc: unknown): YamlNode | undefined {
@@ -93,19 +101,18 @@ function mapInputs(typedInputs: YamlNode, literalInputs: YamlNode | undefined): 
  * @param text - YAML text holding one or more documents.
  */
 export function readSpecInputs(text: string): SpecReadResult {
-  let typedDocs: unknown[];
-  let literalDocs: unknown[];
+  let typedDoc: unknown;
+  let literalDoc: unknown;
   try {
-    typedDocs = toPlainDocuments(text, 'core');
-    literalDocs = toPlainDocuments(text, 'failsafe');
+    typedDoc = toPlainSpecDocument(text, 'core');
+    literalDoc = toPlainSpecDocument(text, 'failsafe');
   } catch (error) {
     return { kind: 'invalid', reason: error instanceof Error ? error.message : String(error) };
   }
 
-  const index = typedDocs.findIndex((d) => isYamlNode(d) && 'spec' in d);
-  if (index === -1) return { kind: 'no-spec' };
+  if (typedDoc === undefined) return { kind: 'no-spec' };
 
-  const typedInputs = inputsOf(typedDocs[index]);
+  const typedInputs = inputsOf(typedDoc);
   if (!typedInputs) return { kind: 'spec', inputs: null };
-  return { kind: 'spec', inputs: mapInputs(typedInputs, inputsOf(literalDocs[index])) };
+  return { kind: 'spec', inputs: mapInputs(typedInputs, inputsOf(literalDoc)) };
 }
