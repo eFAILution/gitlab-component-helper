@@ -109,7 +109,7 @@ suite('buildComponentHoverMarkdown, action row', () => {
     assert.deepStrictEqual(commandArgs(md, UPDATE_COMPONENT_VERSION_COMMAND), [HOVER_CONTEXT.documentUri, 4, '2.3.0']);
   });
 
-  test('Open in GitLab links the template file when the template path is known', () => {
+  test('Open in GitLab is left out when the template path is known, since the component link already opens it', () => {
     const md = buildComponentHoverMarkdown(
       baseComponent({
         context: { gitlabInstance: 'gitlab.com', path: 'group/project' },
@@ -118,10 +118,8 @@ suite('buildComponentHoverMarkdown, action row', () => {
       }),
       HOVER_CONTEXT,
     );
-    assert.ok(
-      md.includes('[$(link-external) Open in GitLab](https://gitlab.com/group/project/-/blob/v1.2.3/templates/deploy.yml)'),
-      md,
-    );
+    assert.ok(!md.includes('Open in GitLab'), md);
+    assert.ok(md.includes('[$(open-preview) Details]'), md);
   });
 
   test('Open in GitLab falls back to the project URL, and is omitted without a context', () => {

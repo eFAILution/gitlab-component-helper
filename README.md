@@ -90,7 +90,7 @@ Context-aware completion for component paths, versions, and input names. GitLab 
 
 ### Docs on hover
 
-Hover a component to see its description, inputs, defaults, and version status. If a component has no description of its own, the opening paragraph of its `README.md` stands in. The hover ends with actions: **Update to `X.Y.Z`** when a newer stable release exists, **Details** to open the details panel, and **Open in GitLab**.
+Hover a component to see its description, inputs, defaults, and version status. If a component has no description of its own, the opening paragraph of its `README.md` stands in. The hover ends with actions: **Update to `X.Y.Z`** when a newer stable release exists and **Details** to open the details panel. Ctrl+click (Cmd+click on macOS) the component to open its template on GitLab. When the template file isn't known yet, the hover adds **Open in GitLab** for the project page instead.
 
 ![Hovering a component and one of its inputs](https://github.com/user-attachments/assets/4c945758-e077-4890-8285-cf69dfb16891)
 
