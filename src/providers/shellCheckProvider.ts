@@ -23,6 +23,10 @@ import {
 const CONFIG_SECTION = 'gitlabComponentHelper.shellcheck';
 /** `globalState` key set when the user chooses "Don't show again" on the missing-binary message. */
 const MISSING_BINARY_DISMISSED_KEY = 'gitlabComponentHelper.shellcheck.missingBinaryDismissed';
+/** YAML with Script also colours and lints script blocks; its colouring wins and its findings duplicate ours. */
+const YAML_WITH_SCRIPT_ID = 'matthiesen-technology.yaml-with-script';
+/** `globalState` key set when the user chooses "Don't show again" on the YAML with Script message. */
+const YAML_WITH_SCRIPT_DISMISSED_KEY = 'gitlabComponentHelper.shellcheck.yamlWithScriptDismissed';
 /** Command behind the "Ignore SC#### in workspace settings" quick fix; not in the Command Palette. */
 const EXCLUDE_CODE_COMMAND = 'gitlabComponentHelper.shellcheck.excludeCode';
 /** Wait after the last edit before linting. */
@@ -145,6 +149,7 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
   /** Set once the binary is found missing; cleared when settings change so a fixed path is retried. */
   private binaryMissing = false;
   private missingBinaryNotified = false;
+  private yamlWithScriptChecked = false;
 
   /**
    * Registers the document and settings listeners, the quick-fix provider and the exclude command, then lints the
@@ -327,6 +332,7 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
    */
   private async lint(document: vscode.TextDocument): Promise<void> {
     if (!this.isLintable(document)) return;
+    void this.notifyYamlWithScript();
     const settings = readSettings();
     if (!settings.enabled || this.binaryMissing) {
       this.diagnostics.delete(document.uri);
@@ -425,6 +431,32 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
   }
 
   /** Shows the missing-binary message once per session, unless the user chose "Don't show again". */
+  /**
+   * Once per session, on the first CI file, suggests disabling YAML with Script when it's enabled, unless the user
+   * chose "Don't show again".
+   */
+  private async notifyYamlWithScript(): Promise<void> {
+    if (this.yamlWithScriptChecked) return;
+    this.yamlWithScriptChecked = true;
+    if (!vscode.extensions.getExtension(YAML_WITH_SCRIPT_ID)) return;
+    if (this.context.globalState.get<boolean>(YAML_WITH_SCRIPT_DISMISSED_KEY)) return;
+
+    const show = 'Show Extension';
+    const dontShow = "Don't show again";
+    const choice = await vscode.window.showInformationMessage(
+      "The 'YAML with Script' extension is enabled. Its shell colouring overrides GitLab Component Helper's, and " +
+        'both extensions report ShellCheck findings, so each appears twice. ' +
+        "Disable the 'YAML with Script' extension to avoid this.",
+      show,
+      dontShow,
+    );
+    if (choice === dontShow) {
+      await this.context.globalState.update(YAML_WITH_SCRIPT_DISMISSED_KEY, true);
+    } else if (choice === show) {
+      await vscode.commands.executeCommand('extension.open', YAML_WITH_SCRIPT_ID);
+    }
+  }
+
   private async notifyMissingBinary(): Promise<void> {
     if (this.missingBinaryNotified || this.context.globalState.get<boolean>(MISSING_BINARY_DISMISSED_KEY)) return;
     this.missingBinaryNotified = true;
