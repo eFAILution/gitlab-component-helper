@@ -153,13 +153,15 @@ components:
       index.ts: Barrel export
   core:
     location: src/core/
-    purpose: Host-neutral ports, runtime, and validation logic shared by the extension and the MCP server
+    purpose: Host-neutral ports, runtime, and validation logic shared by the extension, the MCP server and the CLI
     files:
       ports.ts: ConfigPort, SecretsPort, StoragePort, LogSink, AuthPromptPort, NetworkPolicyPort
       runtime.ts: setRuntime/getRuntime/lockRuntime; defaults need no setup
       referenceResolver.ts: Expands CI variables in component references over a RepoContextPort
       localInclude.ts: Resolves and parses local includes over a WorkspacePort
       validation/: validateIncludes, versionFindings, findings (codes, messages, ranges, suggestedEdits)
+      shellcheck/lintUnits.ts: Runs the ShellCheck binary over extracted script units and maps findings to source offsets
+      shellcheck/install.ts: Downloads a ShellCheck release into a cache directory, checks its SHA-256 when given one, and unpacks the binary (CLI --install-shellcheck)
     depends_on:
     - utils
     - types
@@ -169,7 +171,7 @@ components:
     purpose: Port implementations per host
     files:
       vscode/: Config, SecretStorage, globalState, output channel, auth prompt, workspace, MCP definition provider
-      node/: git CLI repo context, bounded file reads
+      node/: git CLI repo context, fixed repo context (CI variables), bounded file reads
     depends_on:
     - core
   mcp:
@@ -188,6 +190,19 @@ components:
     - core
     - services
     notes: Bundled to out/mcp/server.js by esbuild.mcp.js; the build fails on any vscode import
+  cli:
+    location: src/cli/
+    purpose: gitlab-ci-check, the command-line checker for CI pipelines (docs/cli.md)
+    files:
+      main.ts: Entry point; maps options onto the MCP bootstrap, runs the checks, writes output, sets the exit code
+      program.ts: commander program; every env var the CLI reads has an option
+      run.ts: Validation runner plus ShellCheck over the selected files; 1-based findings and stderr notes
+      formatters/: ESLint-style stylish text and GitLab Code Quality JSON
+    depends_on:
+    - core
+    - mcp
+    notes: Bundled to packages/cli/dist/cli.js by esbuild.mcp.js (cliConfig) and published to npm from packages/cli; run from
+      source with npm run cli
   scripts:
     location: scripts/
     purpose: Build, release, and automation scripts
@@ -379,6 +394,9 @@ bundles:
     tests: tests/unit/panelsBundle.test.ts
   mcp:
     output: out/mcp/server.js
+    config: esbuild.mcp.js
+  cli:
+    output: packages/cli/dist/cli.js
     config: esbuild.mcp.js
   webview_assets:
     output: out/webview/

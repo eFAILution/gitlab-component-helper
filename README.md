@@ -222,6 +222,21 @@ The server only reads. It never edits files itself: it suggests edits and the ag
 
 It also works with other MCP clients, like Claude Code, by running the bundled server with Node. See the [MCP server guide](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/mcp.md).
 
+### Check CI files in your pipeline
+
+The `gitlab-ci-check` command runs the same checks in CI: component inputs, local includes, component versions, and ShellCheck on job scripts. It fails the job on errors and writes a GitLab Code Quality report for the merge request widget.
+
+The [CLI guide](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/cli.md#run-it-in-gitlab-ci) has a GitLab CI/CD component that runs it with pinned versions and caching. Save it in a component project, then include it:
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/my-group/ci-components/gitlab-ci-check@1.0.0
+    inputs:
+      fail-on: warning
+```
+
+See the [CLI guide](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/cli.md) for tokens, file selection and options.
+
 ## Configuration
 
 Most people only need component sources. Add them with the command above, or in `settings.json`:

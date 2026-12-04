@@ -1,0 +1,29 @@
+{
+  "name": "gitlab-ci-check",
+  "version": "0.23.9",
+  "description": "Check GitLab CI files in CI: component inputs, local includes, component versions and job scripts (ShellCheck).",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eFAILution/gitlab-component-helper.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/cli.md",
+  "keywords": [
+    "gitlab",
+    "gitlab-ci",
+    "ci-components",
+    "lint",
+    "shellcheck",
+    "code-quality"
+  ],
+  "bin": {
+    "gitlab-ci-check": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
