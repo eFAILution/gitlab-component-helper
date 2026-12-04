@@ -1,6 +1,6 @@
 const esbuild = require('esbuild');
 const fs = require('fs');
-const { mcpConfig } = require('./esbuild.mcp');
+const { mcpConfig, cliConfig } = require('./esbuild.mcp');
 const { panelsConfig } = require('./esbuild.panels');
 const { shellcheckConfig } = require('./esbuild.shellcheck');
 const { findBundleViolations } = require('./scripts/bundleBoundary');
@@ -169,7 +169,11 @@ async function main() {
     ...shellcheckConfig({ production }),
     plugins: [...shellcheckConfig().plugins, errorReporterPlugin('shellcheck')],
   });
-  const contexts = [ctx, webviewCtx, mcpCtx, panelsCtx, shellcheckCtx];
+  const cliCtx = await esbuild.context({
+    ...cliConfig({ production }),
+    plugins: [...cliConfig().plugins, errorReporterPlugin('cli')],
+  });
+  const contexts = [ctx, webviewCtx, mcpCtx, panelsCtx, shellcheckCtx, cliCtx];
   if (watch) {
     await Promise.all(contexts.map((context) => context.watch()));
   } else {

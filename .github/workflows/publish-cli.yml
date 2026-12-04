@@ -1,0 +1,132 @@
+# Publishes the gitlab-ci-check CLI (packages/cli) to npm: with the `beta` dist-tag after CI cuts a beta version
+# on beta, and with `latest` after the Release workflow cuts a stable version on main.
+#
+# One workflow serves both channels because npm allows one trusted publisher per package, and checks the
+# workflow file that starts the run. Running on workflow_run makes this file that workflow for both. It never
+# runs code from a pull request: it only acts on push and dispatch runs of this repository's beta and main, and
+# checks out the release commit release-it pushed to that branch.
+name: Publish CLI
+
+on:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] the job only acts on this repository's beta and main runs
+    workflows: [CI, Release]
+    types: [completed]
+    branches: [beta, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-cli
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (
+        (github.event.workflow_run.name == 'CI' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'beta') ||
+        (github.event.workflow_run.name == 'Release' &&
+         github.event.workflow_run.event == 'workflow_dispatch' &&
+         github.event.workflow_run.head_branch == 'main')
+      )
+    runs-on: ubuntu-latest
+    # npm's trusted publisher names this environment, so only this job can publish.
+    environment:
+      name: publish-npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_branch }}
+          fetch-depth: 50
+          persist-credentials: false
+
+      # release-it pushes a chore(release) commit on top of the commit the run started from. A run that cut no
+      # version has none, and there is nothing to publish.
+      - name: Find the release commit
+        id: release
+        env:
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          commit=$(git log --format='%H %P %s' -n 50 \
+            | awk -v parent="$RUN_SHA" '$2 == parent && $3 ~ /^chore\(release\):/ { print $1; exit }')
+          if [ -z "$commit" ]; then
+            echo "::notice::No chore(release) commit on $BRANCH follows $RUN_SHA; nothing to publish."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git checkout --quiet --detach "$commit"
+          version=$(node -p "require('./package.json').version")
+          name=$(node -p "require('./packages/cli/package.json').name")
+          tag=$([ "$BRANCH" = main ] && echo latest || echo beta)
+          echo "Publishing $name@$version from $commit with dist-tag $tag"
+          {
+            echo "found=true"
+            echo "version=$version"
+            echo "name=$name"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+      # Trusted publishing needs npm 11.5.1 or later; Node 24 ships it. No registry-url: setup-node would set
+      # NODE_AUTH_TOKEN, which takes precedence over the OIDC exchange.
+      - name: Setup Node.js
+        if: steps.release.outputs.found == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Check the npm version
+        if: steps.release.outputs.found == 'true'
+        run: |
+          npm_version=$(npm --version)
+          node -e '
+            const [major, minor, patch] = process.argv[1].split(".").map(Number);
+            if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1)))) {
+              console.error(`::error::Trusted publishing needs npm 11.5.1 or later; this runner has ${process.argv[1]}.`);
+              process.exit(1);
+            }' "$npm_version"
+
+      # A re-run after a successful publish finds the version already on npm and stops here.
+      - name: Check the version isn't published
+        id: published
+        if: steps.release.outputs.found == 'true'
+        env:
+          NAME: ${{ steps.release.outputs.name }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          if [ "$(npm view "$NAME@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "::notice::$NAME@$VERSION is already on npm."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.published.outputs.exists == 'false'
+        env:
+          HUSKY: 0
+        run: npm ci
+
+      - name: Build the CLI bundle
+        if: steps.published.outputs.exists == 'false'
+        run: node esbuild.js --production
+
+      # packages/cli/package.json isn't bumped by release-it; it takes the extension's version at publish time.
+      - name: Publish to npm
+        if: steps.published.outputs.exists == 'false'
+        working-directory: packages/cli
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          npm pkg set version="$VERSION"
+          npm publish --tag "$TAG" --access public

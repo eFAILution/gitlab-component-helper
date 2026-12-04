@@ -1,0 +1,190 @@
+# Command-line checks
+
+`gitlab-ci-check` runs GitLab Component Helper's checks over GitLab CI files from the command line, so a pipeline can fail on component and script problems before they reach `main`. It needs Node.js 22 or later.
+
+## Checks
+
+| Check | Finds |
+|---|---|
+| `inputs` | Unknown inputs, missing required inputs, `https://` in component paths, unresolved variables, components that can't be fetched |
+| `local-includes` | Missing `local:` include files, and unknown or missing inputs for them |
+| `versions` | Components pinned to an `X.Y.Z` version that has a newer stable release |
+| `scripts` | ShellCheck findings in `before_script`, `script` and `after_script`, with the same GitLab-aware filtering as the editor |
+
+All four run by default. `--checks inputs,scripts` runs only those. A check named in `--checks` runs even when its setting (`versionCheck.enabled`, `shellcheck.enabled`) is off, and fails the run if it can't run.
+
+## Run it in GitLab CI
+
+Save this [CI/CD component](https://docs.gitlab.com/ci/components/) as `templates/gitlab-ci-check.yml` in a component project:
+
+```yaml
+spec:
+  inputs:
+    job-name:
+      description: Name of the job.
+      default: gitlab-ci-check
+    stage:
+      description: Stage the job runs in.
+      default: quality
+    image:
+      description: Image with Node.js 22 or later.
+      default: node:22.23.5-trixie
+    gitlab-ci-check-version:
+      description: gitlab-ci-check version on npm.
+      default: 0.23.9
+    shellcheck-version:
+      description: ShellCheck release to install.
+      default: v0.12.0
+    shellcheck-checksum:
+      description: SHA-256 the ShellCheck archive must have. Empty skips the check.
+      default: ''
+    fail-on:
+      description: Lowest severity that fails the job.
+      options: [error, warning, information]
+      default: error
+    code-quality-report:
+      description: Path of the Code Quality report.
+      default: gl-code-quality-report.json
+    args:
+      description: More options and paths, such as "--checks inputs,scripts 'ci/**/*.yml'".
+      default: ''
+---
+"$[[ inputs.job-name ]]":
+  stage: $[[ inputs.stage ]]
+  image: $[[ inputs.image ]]
+  variables:
+    npm_config_cache: $CI_PROJECT_DIR/.cache/npm
+    GCH_CACHE_DIR: $CI_PROJECT_DIR/.cache/gitlab-ci-check
+  cache:
+    key: $[[ inputs.job-name ]]-$[[ inputs.gitlab-ci-check-version ]]-$[[ inputs.shellcheck-version ]]
+    paths:
+      - .cache/
+  script:
+    - |
+      npx --yes "gitlab-ci-check@$[[ inputs.gitlab-ci-check-version ]]" \
+        --install-shellcheck \
+        --shellcheck-version "$[[ inputs.shellcheck-version ]]" \
+        --shellcheck-checksum "$[[ inputs.shellcheck-checksum ]]" \
+        --fail-on $[[ inputs.fail-on ]] \
+        --code-quality-output-file "$[[ inputs.code-quality-report ]]" \
+        $[[ inputs.args ]]
+  artifacts:
+    when: always
+    reports:
+      codequality: $[[ inputs.code-quality-report ]]
+```
+
+Then include it in a project's `.gitlab-ci.yml`:
+
+```yaml
+include:
+  - component: $CI_SERVER_FQDN/my-group/ci-components/gitlab-ci-check@1.0.0
+    inputs:
+      fail-on: warning
+```
+
+The image, the CLI and ShellCheck are pinned, so a new release can't change the job's results. `--install-shellcheck` downloads ShellCheck from its GitHub releases for the runner's platform, so the image needs no ShellCheck. Set `shellcheck-checksum` to the SHA-256 GitHub lists for the runner's `.tar.gz` build to have the CLI check it. The cache keeps the npm download, the ShellCheck archive and fetched component specs between pipelines; its key changes with any pinned version.
+
+Inside a job the CLI reads `CI_SERVER_HOST`, `CI_PROJECT_PATH` and `CI_COMMIT_SHA`, so `$CI_SERVER_FQDN/$CI_PROJECT_PATH/...` component paths expand, and components on your GitLab instance can be fetched without more configuration.
+
+Fetching components needs a token with `read_api`. Add it as a masked CI/CD variable named `GITLAB_TOKEN` (for gitlab.com, or with `GITLAB_HOST` for another instance) or `GCH_TOKEN_<HOST>`, for example `GCH_TOKEN_GITLAB_EXAMPLE_COM`. `CI_JOB_TOKEN` is not used. Without ShellCheck installed, the other checks still run and the CLI notes that script checks were skipped.
+
+## Run it elsewhere
+
+```sh
+npx gitlab-ci-check                                  # every GitLab CI file under the current directory
+npx gitlab-ci-check 'ci/**/*.yml' '!ci/legacy/**'     # files picked by glob
+```
+
+## Files
+
+With no paths, the CLI checks every GitLab CI file under `--root`: `.gitlab-ci.yml`, `*.gitlab-ci.yml`, files under `.gitlab/`, and anything matching the `additionalFileGlobs` setting. `node_modules`, `vendor`, `.git` and build output folders are skipped.
+
+Paths are relative to `--root`, or absolute. An absolute path or glob outside `--root` is read from its own project (the nearest folder above it with `.git`), so its local includes resolve there, and its findings show the absolute path.
+
+- A file is checked whatever its name.
+- A directory is searched for GitLab CI files.
+- A glob checks every file it matches, whatever its name. Quote globs so the shell doesn't expand them first.
+- A path or glob starting with `!` leaves out what it matches.
+
+A path or glob that matches nothing is an error.
+
+## Output and exit codes
+
+The output follows ESLint's `stylish` layout and prints nothing when there are no problems:
+
+```text
+.gitlab-ci.yml
+   2:1   error    Missing required input 'region' for local include 'deploy.yml'.  missing-required-input
+   4:7   warning  Unknown input 'regoin' for local include 'deploy.yml'.           unknown-input
+  11:12  warning  missing_value is referenced but not assigned.                    SC2154
+
+✖ 3 problems (1 error, 2 warnings, 0 info)
+```
+
+Colour is on when stdout is a terminal. `--color` (or `FORCE_COLOR`) turns it on in CI logs, and `--no-color` (or `NO_COLOR`) turns it off.
+
+`--code-quality-output-file <file>` also writes a [GitLab Code Quality](https://docs.gitlab.com/ci/testing/code_quality/) report, for the merge request widget.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | No finding at or above `--fail-on` |
+| `1` | At least one finding at or above `--fail-on` (default `error`) |
+| `2` | Usage error: a bad option, a path that matches nothing, or ShellCheck missing when `scripts` was asked for |
+| `3` | Internal error, or `--install-shellcheck` couldn't download or verify ShellCheck |
+
+Notes on what couldn't be checked, such as a host that refused a request, go to stderr.
+
+## Options
+
+Each environment variable the CLI reads has an option. The option wins when both are set.
+
+| Option | Environment variable | Meaning |
+|---|---|---|
+| `--root <dir>` | | Project root. Default: the working directory |
+| `--checks <list>` | | Comma-separated checks to run |
+| `--fail-on <severity>` | | `error` (default), `warning` or `information` |
+| `--code-quality-output-file <file>` | | Also write a Code Quality report to this file |
+| `--color`, `--no-color` | `FORCE_COLOR`, `NO_COLOR` | Colour in the output |
+| `--config <json>` | `GCH_CONFIG_JSON` | Settings as JSON, keyed without the `gitlabComponentHelper.` prefix |
+| `--log-level <level>` | `GCH_LOG_LEVEL` | `DEBUG`, `INFO`, `WARN` or `ERROR`, to stderr |
+| `--cache-dir <dir>` | `GCH_CACHE_DIR` | Cache for component specs and installed ShellCheck. Default: `~/.cache/gitlab-component-helper/mcp` |
+| `--trusted-hosts <hosts>` | `GCH_TRUSTED_HOSTS` | Comma-separated GitLab hosts the CLI may contact |
+| `--tokens-json <json>` | `GCH_TOKENS_JSON` | Tokens as `{"<host>": "<token>"}` |
+| `--token <host=token>` | | A token for one host. Repeatable |
+| `--token-hosts <hosts>` | `GCH_TOKEN_HOSTS` | Hosts `GCH_TOKEN_<HOST>` variables may bind to |
+| `--gitlab-token <token>` | `GITLAB_TOKEN` | Token for `--gitlab-host` |
+| `--gitlab-host <host>` | `GITLAB_HOST` | Host for `--gitlab-token`. Default: gitlab.com |
+| `--server-host <host>` | `CI_SERVER_HOST` | This project's GitLab host: trusted, and used to expand `$CI_SERVER_*` |
+| `--project-path <path>` | `CI_PROJECT_PATH` | Used to expand `$CI_PROJECT_*` |
+| `--commit-sha <sha>` | `CI_COMMIT_SHA` | Used to expand `$CI_COMMIT_SHA` |
+| `--shellcheck-path <path>` | | ShellCheck binary. Default: `shellcheck` on `PATH` |
+| `--install-shellcheck` | | Download ShellCheck into the cache directory and run it instead of one on `PATH`. Linux and macOS, x86_64 and arm64 |
+| `--shellcheck-version <version>` | | ShellCheck release to install. Default: `v0.12.0`. Implies `--install-shellcheck` |
+| `--shellcheck-checksum <sha256>` | | SHA-256 the release archive for this platform must have; checked only when given. Implies `--install-shellcheck` |
+| `--shellcheck-shell <dialect>` | | `sh`, `bash` (default), `dash`, `ksh` or `busybox` |
+| `--shellcheck-severity <level>` | | Lowest ShellCheck level reported: `error`, `warning` (default), `info` or `style` |
+| `--shellcheck-exclude <codes>` | | ShellCheck codes to ignore, e.g. `SC2086,SC2154` |
+| `--known-variables <names>` | | CI/CD variables set outside the file, as names or globs, so ShellCheck doesn't report them as unassigned |
+
+`GCH_TOKEN_<HOST>` variables are read too. The host is upper-cased with `.`, `-` and `:` turned into `_`.
+
+Prefer masked CI/CD variables to `--token`, `--tokens-json` or `--gitlab-token` on the command line, where a token can show in job logs and process lists. The CLI removes token variables from its environment as it starts, so ShellCheck and git never see them, and it never prints a token.
+
+## Settings in the repository
+
+A `.gitlab-component-helper.json` file at the root (or `gitlabComponentHelper.*` entries in `.vscode/settings.json`) can set the catalog and checking settings: `componentSources`, `additionalFileGlobs`, `versionCheck.*`, `versionPreferences`, `discovery.*`, and `shellcheck.enabled`, `.shell`, `.severity`, `.exclude` and `.knownVariables`.
+
+```json
+{
+  "shellcheck.shell": "sh",
+  "shellcheck.exclude": ["SC2086"],
+  "shellcheck.knownVariables": ["DEPLOY_*"]
+}
+```
+
+A repository can't set `shellcheck.path`, tokens, or which hosts the CLI contacts. A host named only in repository files is never contacted: allow it with `--trusted-hosts`, `--server-host` or a token. Options and `--config` override the files.
+
+## Develop
+
+Run the CLI from source with `npm run cli -- <options>`. npm runs it from the repository root, so pass `--root` to check another project. `npm run compile` builds the published bundle, `packages/cli/dist/cli.js`.

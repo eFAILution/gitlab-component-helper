@@ -41,4 +41,20 @@ function mcpConfig({ production = false, outfile = 'out/mcp/server.js' } = {}) {
   };
 }
 
-module.exports = { mcpConfig, noVscodePlugin };
+/**
+ * The `gitlab-ci-check` CLI bundle, published from `packages/cli`. Same constraints as the MCP server: plain Node, no
+ * `vscode`, every dependency bundled.
+ *
+ * @param {{ production?: boolean, outfile?: string }} [options]
+ * @returns {import('esbuild').BuildOptions}
+ */
+function cliConfig({ production = false, outfile = 'packages/cli/dist/cli.js' } = {}) {
+  return {
+    ...mcpConfig({ production, outfile }),
+    entryPoints: ['src/cli/main.ts'],
+    // The published package has no source maps to point at.
+    sourcemap: false,
+  };
+}
+
+module.exports = { mcpConfig, cliConfig, noVscodePlugin };
