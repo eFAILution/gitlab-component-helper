@@ -18,13 +18,13 @@ const PROJECT = { id: 7, name: 'ci', default_branch: 'main' };
 /** Answers project lookups only when `validToken` is sent; every tree listing is empty. */
 function createFakeHttp(validToken: string, seenTokens: Array<string | undefined>): HttpClient {
   const fake = {
-    fetchJson: async (url: string, options?: { headers?: Record<string, string> }) => {
+    fetchJson: async (_url: string, options?: { headers?: Record<string, string> }) => {
       const token = options?.headers?.['PRIVATE-TOKEN'];
-      if (url.includes('/repository/tree')) return [];
       seenTokens.push(token);
       if (token !== validToken) throw new NetworkError('HTTP 401', { statusCode: UNAUTHORIZED });
       return PROJECT;
     },
+    fetchAllPages: async () => [],
   };
   return fake as unknown as HttpClient;
 }
