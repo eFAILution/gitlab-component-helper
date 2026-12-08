@@ -52,6 +52,12 @@ export const WORKSPACE_SETTABLE_KEYS: ReadonlySet<ConfigKey> = new Set<ConfigKey
   'versionCheck.enabled',
   'versionCheck.severity',
   'versionPreferences',
+  // Never shellcheck.path: a repository must not choose a binary to run.
+  'shellcheck.enabled',
+  'shellcheck.shell',
+  'shellcheck.severity',
+  'shellcheck.exclude',
+  'shellcheck.knownVariables',
 ]);
 
 export const CONFIG_DEFAULTS: Readonly<ConfigValues> = Object.freeze({

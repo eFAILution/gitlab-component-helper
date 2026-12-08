@@ -214,6 +214,7 @@ common_commands:
   decisions_check: npm run decisions:check
   decisions_list: npm run decisions:list
   decisions_new: npm run decisions:new -- --title "Short decision title"
+  cli: npm run cli -- <options> (gitlab-ci-check from source; npm runs it from the repo root, so pass --root)
 git_workflow:
   branch_naming: '<type>/<issue>-<short-description> (for example chore/366-issue-keyed-workflow); type is a commitlint
     type; dependabot/, copilot/ and claude/ branches only get a warning'

@@ -41,6 +41,7 @@ module.exports = [
       'node_modules/**',
       'out/**',
       'out-test/**',
+      'packages/cli/dist/**',
       '.vscode-test/**',
       '.husky/**',
     ],
