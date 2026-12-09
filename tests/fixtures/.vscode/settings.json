@@ -1,0 +1,6 @@
+{
+  // The fixtures folder sits inside this repository, but its `local:` paths are written as if it were a repository
+  // of its own. From VS Code 1.150 the Git extension opens the parent repository, which would root them at the repo
+  // instead (#429). With Git off, they resolve against this workspace folder.
+  "git.enabled": false
+}
