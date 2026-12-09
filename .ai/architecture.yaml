@@ -178,11 +178,15 @@ components:
     files:
       main.ts: Entry point; claims stdout for the transport, bootstraps, serves
       bootstrap.ts: Builds and locks the runtime from args and env
-      server.ts: Dispatcher, tool registry, argument validation, result size cap
+      server.ts: Dispatcher, tool and prompt registry, argument validation, result size cap
       protocol/: JSON-RPC parsing, MCP types and version negotiation, schema validation
       transport/stdio.ts: Newline-delimited JSON over streams; the only stdout writer
       adapters/: Layered config, env tokens, file storage (0600), guarded workspace, network allowlist, git path
-      tools/: validate_ci_file, get_component_spec, check_component_versions, list_component_usages, list_component_versions
+      tools/: validate_ci_file, get_component_spec, check_component_versions, list_component_usages, list_component_versions, search_components, draft_component_include
+      prompts.ts: MCP prompts; setup_ci tells the agent how to draft include entries for a repository
+      catalog.ts: Cached snapshot of the components in componentSources, listed once and reused for cacheTime
+      catalogDiscovery.ts: Lists componentSources from GitLab into catalog entries; no storage, no clock
+      catalogSearch.ts: Pure word search and paging over catalog entries
       launchConfig.ts: Pure args/env/token hand-off the VS Code provider uses
     depends_on:
     - core

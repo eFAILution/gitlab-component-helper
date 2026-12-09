@@ -1,0 +1,153 @@
+# Decision record for issue #426. How to fill it in: AGENTS.md, "Issues, branches, and records".
+version: '2.0'
+decisions:
+  ADR-426:
+    title: "MCP tools and a prompt that suggest components for a repository"
+    date: '2026-12-09'
+    status: accepted
+    context: |-
+      Issue #426. The MCP server can check and fix the components a
+      repository already includes, but it can't help an agent pick new ones.
+      A user who asks an agent to "set up CI for this repo" gets hand-written
+      jobs, or component paths and versions the model made up.
+
+      The extension already knows which components the user can reach: the
+      Component Browser lists every component in the configured
+      componentSources, with a description and the inputs. The server has
+      none of that. It only answers questions about a reference the agent
+      already holds.
+
+      The facts that shape the design:
+
+      - The server never edits files, and a host named only by repository
+        files is never contacted (the launcher's allowlist).
+      - Names, descriptions and defaults come from other people's
+        repositories, so they are untrusted text.
+      - A tool call stops after 60 seconds and a result is capped at 512 KB,
+        so a whole catalog can't go back in one answer and a first listing
+        of a large group may not finish inside one call.
+      - The server only spoke the tools part of MCP. Prompts were not
+        implemented in its hand-rolled JSON-RPC layer.
+      - ADR-372 keeps the server off ComponentCacheManager's persistence,
+        because that also stores a version cache with no expiry.
+    decision: |-
+      Two tools, one prompt, and prompts support in the server.
+
+      Catalog (src/mcp/catalog.ts, src/mcp/catalogDiscovery.ts):
+      - The catalog is the user's componentSources, listed through the
+        same discovery classes the Component Browser's refresh uses
+        (ProjectCache, GroupCache, VersionCache). Tokens and the network
+        allowlist apply unchanged.
+      - A source on a host the server may not contact is skipped before any
+        request and reported in blockedHosts.
+      - The listing is one snapshot under its own storage key (mcp-catalog),
+        reused for cacheTime and stored with the list of sources it was
+        built from. A change in the sources, or a snapshot older than
+        cacheTime, triggers a new listing. A snapshot with a failed source
+        is kept in memory only and retried after five minutes.
+      - Each entry keeps the latest stable version: the highest clean
+        X.Y.Z tag, the same rule the version check uses
+        (getLatestStableSemver). For a source with a tagPattern the tags
+        are compared by their version part and the full tag is kept, as
+        the Component Browser does (latestStableVersion).
+
+      search_components:
+      - Plain word search over component name, project path and
+        description. Any word may match. More matched words rank first,
+        then a name match over a path match over a description match.
+      - Paged with limit (default 20, at most 50) and offset. The result
+        carries total and nextOffset.
+      - Each result is short: name, path (the component reference without a
+        version), latestStable, a one-line description, and input names.
+        Full inputs come from get_component_spec.
+      - A component the workspace's CI files already include is marked
+        alreadyIncluded with the file, line and pinned version, using the
+        same include reading as list_component_usages. It is flagged, not
+        hidden.
+
+      draft_component_include:
+      - Returns the include entry as text. It never writes a file.
+      - The pin is the exact latest stable version unless the agent passes
+        a version. With no stable version and none passed, the tool fails
+        and lists what exists.
+      - The agent may pass input values it worked out from the repository.
+        Unknown input names are refused. A required input with no value and
+        no default is written as the string "TODO: set value" and listed
+        in placeholders. Optional inputs are left out unless asked for.
+      - Every value is written as a JSON-quoted scalar, so text from a spec
+        can't add keys or include entries to the draft.
+
+      Prompts:
+      - The server declares the prompts capability and answers prompts/list
+        and prompts/get on every revision it negotiates (2024-11-05 to
+        2025-11-25). title is sent on 2025-06-18 and later only.
+      - One prompt, setup_ci, with optional goal and file arguments. It
+        walks the agent through reading the repository, searching, reading
+        specs, drafting, asking the user, then validate_ci_file.
+
+      Out of scope: the public GitLab CI/CD Catalog, detecting languages
+      or frameworks in the server, a tags convention for components, and
+      replacing hand-written jobs with components.
+    rationale:
+      - The user's own sources are the components they are allowed to use and already hold tokens for, so no new trust decision is needed.
+      - The agent already reads the codebase well. A second, weaker detector in the server would only disagree with it.
+      - Authors already write descriptions and READMEs. Search works on day one without asking anyone to tag components.
+      - A draft from the server pins a version that exists and uses the input names the spec declares. Those are the two things a model gets wrong when it writes the entry unaided.
+      - An exact version keeps the pipeline the same until someone bumps it, and the version check then offers the bump.
+      - Short, paged results keep a large catalog inside the result cap and out of the model's context.
+      - Flagging an included component tells the agent more than hiding it. It can say what is already covered.
+      - Matching any word suits the long queries agents write. Requiring every word, as the Browser's filter does, returns nothing for them.
+      - A separate snapshot keeps the server off ComponentCacheManager's persistence, as ADR-372 decided, and lets a blocked host be skipped before any request.
+      - A prompt is the MCP way to offer a guided flow the user starts on purpose. It costs no context until used.
+    alternatives_considered:
+      - name: Search the public GitLab CI/CD Catalog
+        rejected_because: It suggests components the user's organization may not allow and that nobody reviewed. It also needs another API and its own trust rules.
+      - name: Detect languages and frameworks in the server
+        rejected_because: The agent already reads the repository. Detection in the server would be a second, cruder copy to maintain.
+      - name: A tags or keywords convention for components
+        rejected_because: Nobody has tagged their components, so search would be empty until every author adopts it.
+      - name: Let the agent write the include entry unaided
+        rejected_because: Models invent versions and input names. The server knows both.
+      - name: Pin to ~latest or a major version
+        rejected_because: A floating pin changes the pipeline without a commit. The version check only works on exact versions.
+      - name: Return the whole catalog as one list
+        rejected_because: It breaks the 512 KB result cap on a large group and fills the model's context with components it doesn't need.
+      - name: List the catalog through ComponentCacheManager
+        rejected_because: Its save also writes the version cache, which has no expiry (ADR-372), and it can't skip a blocked host or keep why a source failed.
+      - name: Hide components the repository already includes
+        rejected_because: The agent can't tell "already covered" from "no such component", and may hand-write a job for it.
+    consequences:
+      positive:
+        - An agent can go from "set up CI" to a draft include block using only components the user can reach.
+        - Drafted entries pin a real version and use declared input names.
+        - Tokens, the host allowlist and the "data, not instructions" rule work the same as in the existing tools.
+        - MCP clients that show prompts get a setup_ci entry.
+        - The catalog costs no requests until the first search, and none again for cacheTime.
+      negative:
+        - The first search lists every source, which can be slow for a large group. A listing that takes longer than 45 seconds answers "still loading" and finishes in the background.
+        - Search quality depends on what authors wrote. A component with no description only matches on its name and path.
+        - The server now has a second component listing next to the extension's cache, not shared with it.
+        - A newly published component or version shows up after cacheTime, or when the agent passes refresh.
+        - Until catalog pagination lands (PR #425), a project with more than 20 templates is only partly listed. Groups with more than 100 projects are cut off too.
+        - "A placeholder is a string even for a number or boolean input, so GitLab rejects the pipeline until it is filled. That is on purpose: a guessed 0 or true would run."
+    implementation: |-
+      src/mcp/catalog.ts (snapshot and freshness), src/mcp/catalogDiscovery.ts
+      (listing the sources), src/mcp/catalogSearch.ts (word search and
+      ranking), src/mcp/tools/searchComponents.ts,
+      src/mcp/tools/includedComponents.ts, src/mcp/tools/includeDraft.ts
+      (YAML text), src/mcp/tools/draftComponentInclude.ts, src/mcp/prompts.ts,
+      src/mcp/server.ts and src/mcp/protocol/types.ts (prompts/list,
+      prompts/get), src/mcp/tools/index.ts (registration and
+      SERVER_INSTRUCTIONS), docs/mcp.md.
+      Tests: tests/unit/mcpCatalog.test.ts, mcpCatalogSearch.test.ts,
+      mcpSearchComponents.test.ts, mcpIncludeDraft.test.ts,
+      mcpDraftComponentInclude.test.ts, mcpPrompts.test.ts.
+    references:
+      - .ai/decisions/ADR-372.yaml
+      - docs/mcp.md
+      - src/services/cache/projectCache.ts
+      - src/services/cache/groupCache.ts
+      - src/services/cache/versionCache.ts
+      - src/providers/versionPreferences.ts
+      - src/utils/semver.ts
+      - https://modelcontextprotocol.io/specification/2025-06-18/server/prompts
