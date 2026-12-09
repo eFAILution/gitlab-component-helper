@@ -8,7 +8,9 @@ import { runTests } from '@vscode/test-electron';
  *
  * The `workspace` argument is a disposable folder that exists only so the
  * Extension Host has somewhere to open — individual tests create the
- * `.gitlab-ci.yml` documents they need via `vscode.workspace.openTextDocument`.
+ * `.gitlab-ci.yml` documents they need via `vscode.workspace.openTextDocument`. Its
+ * `.vscode/settings.json` turns Git off so `local:` paths resolve against the
+ * fixtures folder, not this repository's root (#429).
  */
 async function main(): Promise<void> {
   try {
