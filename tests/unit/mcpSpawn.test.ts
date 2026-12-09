@@ -38,7 +38,7 @@ suite('MCP server bundle', function () {
 
     assert.equal((init.result as Record<string, unknown>).protocolVersion, '2025-06-18');
     const names = ((list.result as { tools: Array<{ name: string }> }).tools).map((tool) => tool.name);
-    assert.deepStrictEqual(names, ['validate_ci_file', 'get_component_spec', 'check_component_versions', 'list_component_usages', 'list_component_versions', 'search_components']);
+    assert.deepStrictEqual(names, ['validate_ci_file', 'get_component_spec', 'check_component_versions', 'list_component_usages', 'list_component_versions', 'search_components', 'draft_component_include']);
     assert.deepStrictEqual(ping.result, {});
     assert.equal(await server.stop(), 0);
     assert.equal(stdoutNoise, '');

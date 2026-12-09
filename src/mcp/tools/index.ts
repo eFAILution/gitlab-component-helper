@@ -1,6 +1,7 @@
 import { createCatalogService, type CatalogService } from '../catalog';
 import type { Tool } from '../server';
 import type { ToolContext } from './context';
+import { createDraftComponentIncludeTool } from './draftComponentInclude';
 import { createGetComponentSpecTool } from './getComponentSpec';
 import { createSearchComponentsTool } from './searchComponents';
 import { createListComponentUsagesTool, createListComponentVersionsTool } from './usageTools';
@@ -27,5 +28,6 @@ export function createTools(
     createListComponentUsagesTool(context),
     createListComponentVersionsTool(context),
     createSearchComponentsTool(context, catalog),
+    createDraftComponentIncludeTool(context, catalog),
   ];
 }
