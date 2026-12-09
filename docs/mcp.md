@@ -2,7 +2,8 @@
 
 GitLab Component Helper ships a [Model Context Protocol](https://modelcontextprotocol.io) server. Coding agents use it
 to check the GitLab CI/CD components in your repository and to fix them: unknown or missing inputs, local includes that
-point nowhere, and components with a newer stable version.
+point nowhere, and components with a newer stable version. Agents can also use it to find components for a new
+pipeline.
 
 The server reads your workspace and GitLab. It never edits files. It returns findings with `suggestedEdits`, and the
 agent applies them through its own edit and approval flow.
@@ -16,6 +17,17 @@ agent applies them through its own edit and approval flow.
 | `check_component_versions` | Only the outdated-version findings, each with an edit that bumps the pinned version. |
 | `list_component_usages` | Every component and local include, with its line, version, and the input names passed. |
 | `list_component_versions` | Tags, branches, and the latest stable version of a component. |
+| `search_components` | Word search over the components in your `componentSources`: name, path, latest stable version, a one-line description, and input names. Paged. Marks the ones your CI files already include. |
+| `draft_component_include` | The `include:` entry for a component, pinned to the exact latest stable version, with required inputs filled in or marked `TODO: set value`. Text only: the agent adds it to the file. |
+
+### Prompts
+
+The server offers one MCP prompt, `setup_ci`. Its arguments `goal` and `file` are both optional. `goal` says what the
+pipeline should do. `file` is the CI file to draft into, `.gitlab-ci.yml` by default.
+
+In VS Code chat, type `/` and pick it from the GitLab Component Helper server. It shows as `/mcp.<server>.setup_ci`.
+The prompt tells the agent to read the repository, search for components, read their specs, draft the entries, ask
+you, and then validate the file.
 
 ## Use it in VS Code with GitHub Copilot
 
@@ -54,6 +66,7 @@ up.
 - "Which components in this repo are out of date? Upgrade them, and check each new version's inputs before you change
   anything."
 - "What inputs does `gitlab.com/components/opentofu/full-pipeline@2.0.0` take?"
+- "Set up CI for this repo with our components. Show me the include block before you write it."
 
 ## Use it with other MCP clients
 
@@ -137,7 +150,9 @@ Only HTTPS, and only to hosts the launcher trusts:
 Hosts are matched with their port, so `gitlab.example.com:8443` must be listed as such. A host named only by the
 repository's `.gitlab-component-helper.json` or `.vscode/settings.json` (or by `GCH_CONFIG_JSON`) is never contacted: a
 cloned repository must not choose where the server sends requests. A component on such a host is reported in
-`blockedHosts` with how to allow it: add it to your user settings, not to the repository.
+`blockedHosts` with how to allow it: add it to your user settings, not to the repository. `search_components` works
+the same way: a `componentSources` entry on a host the server may not contact is not searched, and the host is listed
+in `catalog.blockedHosts`.
 
 Self-managed GitLab on an internal network works. Link-local addresses (like the 169.254.169.254 cloud metadata
 endpoint), other known metadata endpoints, unspecified, and multicast addresses are always refused, also when written
@@ -149,6 +164,12 @@ The server caches the specs it fetches in its cache directory, so asking about t
 back to GitLab. A spec pinned to a version tag (`1.2.0`) is reused for as long as it's cached. A spec pinned to
 anything else (a branch, `~latest`, a partial version like `1.2`) can change, so it's fetched again after
 `cacheTime` (an hour by default). Failed lookups are never cached.
+
+The first `search_components` call lists every allowed source and stores the result in the cache directory under
+`mcp-catalog`. Later calls, also after a restart, reuse it for `cacheTime`. It is listed again when `cacheTime` has
+passed, when `componentSources` changed, or when the agent passes `refresh: true` (at most once a minute). A listing
+where a source failed is not written to the cache directory. It is reused in memory for at most five minutes, and a
+restart lists again. Specs still go through the spec cache above, so the catalog adds no second spec cache.
 
 When VS Code starts the server, the extension also writes the specs from its own cache to
 `mcp-seed/components.json` in its storage folder (readable only by you) and passes the path in `GCH_CACHE_SEED`. The
@@ -163,6 +184,10 @@ clients can point `GCH_CACHE_SEED` at a file in the same format, or leave it uns
 - Each request must finish within three `httpTimeout` periods. `httpTimeout` is clamped to 1-60 s and `retryAttempts`
   to 0-5. Refused requests are never retried.
 - Each tool call stops after 60 s, and at most 4 run at once.
+- A search returns at most 50 results per page. A query has at most 10 words and 200 characters.
+- The first listing of the sources can take a while. If it takes longer than 45 s, the tool answers that the catalog is
+  still being listed. The listing finishes in the background, so ask again.
+- The catalog holds at most 5000 components.
 - A file walk covers at most 500 CI files and 5000 directories. It skips `node_modules`, `.git`, `.venv`, `venv`,
   `target`, `dist`, `build`, `out`, `.next`, `vendor`, `.terraform`, and `coverage`.
 
@@ -183,7 +208,8 @@ Findings and `check_component_versions` results carry `suggestedEdits`. In `rang
 ## Protocol
 
 Newline-delimited JSON-RPC 2.0 over stdio. The server negotiates MCP revisions 2025-11-25, 2025-06-18, 2025-03-26, and
-2024-11-05. `structuredContent` and `outputSchema` are sent on 2025-06-18 and later. Every tool result also has a text
+2024-11-05. `prompts/list` and `prompts/get` work on every revision. `title` is sent on 2025-06-18 and later.
+`structuredContent` and `outputSchema` are sent on 2025-06-18 and later. Every tool result also has a text
 block. The stateless 2026-07-28 revision isn't implemented: a client that probes with `server/discover` gets "method
 not found" and falls back to `initialize`. Invalid tool arguments come back as an `isError` tool result. A request
 cancelled with `notifications/cancelled` gets no response.

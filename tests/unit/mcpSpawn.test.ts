@@ -74,6 +74,18 @@ suite('MCP server bundle', function () {
     assert.equal(await server.stop(), 0);
   });
 
+  test('advertises the setup_ci prompt, and the search and draft tools in its instructions', async () => {
+    const server = startServer(bundle, ['--cache-dir', join(dir, 'cache')]);
+    const init = await server.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+    const prompts = await server.request('prompts/list');
+
+    const instructions = String((init.result as Record<string, unknown>).instructions);
+    assert.match(instructions, /search_components/);
+    assert.match(instructions, /draft_component_include/);
+    assert.deepStrictEqual(((prompts.result as { prompts: Array<{ name: string }> }).prompts).map((prompt) => prompt.name), ['setup_ci']);
+    assert.equal(await server.stop(), 0);
+  });
+
   test('exits cleanly when the client stops reading (EPIPE)', async () => {
     const server = startServer(bundle, ['--cache-dir', join(dir, 'cache')]);
     server.child.stdout.destroy();
