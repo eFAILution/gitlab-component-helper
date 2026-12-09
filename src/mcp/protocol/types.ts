@@ -1,5 +1,5 @@
 /**
- * The slice of the Model Context Protocol this server speaks: the initialize handshake, ping, and tools.
+ * The slice of the Model Context Protocol this server speaks: the initialize handshake, ping, tools, and prompts.
  *
  * Only the handshake-based ("legacy") revisions are implemented. The stateless 2026-07-28 revision is not: a client
  * that probes with `server/discover` gets "method not found", which the spec tells dual-era clients to treat as a
@@ -11,7 +11,7 @@ export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03
 
 export type ProtocolVersion = (typeof SUPPORTED_PROTOCOL_VERSIONS)[number];
 
-/** The first revision with tool `outputSchema` and `structuredContent`. */
+/** The first revision with tool `outputSchema` and `structuredContent`. It is also the first with `title` on prompts and prompt arguments. */
 const STRUCTURED_CONTENT_SINCE: ProtocolVersion = '2025-06-18';
 
 /** Echo the client's revision when supported; otherwise answer with our newest and let the client decide. */
@@ -68,4 +68,28 @@ export interface ServerInfo {
   name: string;
   title?: string;
   version: string;
+}
+
+export interface PromptArgument {
+  name: string;
+  title?: string;
+  description?: string;
+  required?: boolean;
+}
+
+export interface PromptDefinition {
+  name: string;
+  title?: string;
+  description?: string;
+  arguments?: PromptArgument[];
+}
+
+export interface PromptMessage {
+  role: 'user' | 'assistant';
+  content: TextContent;
+}
+
+export interface GetPromptResult {
+  description?: string;
+  messages: PromptMessage[];
 }
