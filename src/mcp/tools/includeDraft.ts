@@ -26,6 +26,8 @@ export interface InputPlan {
   written: PlannedInput[];
   placeholders: string[];
   omitted: string[];
+  /** Plain notes for the agent. They name inputs, which are cleaned. */
+  warnings: string[];
 }
 
 const BARE_KEY = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
@@ -97,6 +99,10 @@ function hasDefault(parameter: ComponentParameter): boolean {
   return parameter.default !== undefined && parameter.default !== null;
 }
 
+function isTooLong(value: InputValue | null | undefined): boolean {
+  return scalarsOf(value ?? '').some((item) => typeof item === 'string' && item.length > MAX_TEXT_LENGTH);
+}
+
 function plannedFrom(parameter: ComponentParameter, value: InputValue, source: PlannedInput['source']): PlannedInput {
   const type = parameter.type || 'string';
   return {
@@ -120,6 +126,7 @@ function chosen(
   const given = provided.get(parameter.name);
   if (given !== undefined) return plannedFrom(parameter, coerce(given, type), 'provided');
   if (hasDefault(parameter) && (parameter.required || includeOptional)) {
+    if (isTooLong(parameter.default)) return plannedFrom(parameter, INPUT_PLACEHOLDER, 'placeholder');
     return plannedFrom(parameter, coerce(parameter.default ?? null, type), 'default');
   }
   // A string even for number and boolean inputs: GitLab rejects it until it is filled, instead of running with a guess.
@@ -136,6 +143,9 @@ export function planInputs(
     written: picks.flatMap(({ planned }) => (planned ? [planned] : [])),
     placeholders: picks.filter(({ planned }) => planned?.source === 'placeholder').map(({ parameter }) => parameter.name),
     omitted: picks.filter(({ planned }) => planned === undefined).map(({ parameter }) => parameter.name),
+    warnings: picks
+      .filter(({ parameter, planned }) => planned?.source === 'placeholder' && hasDefault(parameter) && isTooLong(parameter.default))
+      .map(({ parameter }) => `The default of input ${cleanName(parameter.name)} was too long to copy (over ${MAX_TEXT_LENGTH} characters). Set it yourself.`),
   };
 }
 
@@ -145,7 +155,7 @@ export function isSafeReference(reference: string): boolean {
 }
 
 function formatScalar(value: Scalar): string {
-  return typeof value === 'string' ? JSON.stringify(cleanText(value)) : String(value);
+  return typeof value === 'string' ? JSON.stringify(cleanText(value, Number.POSITIVE_INFINITY)) : String(value);
 }
 
 function formatValue(value: InputValue): string {

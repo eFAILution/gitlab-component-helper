@@ -13,7 +13,7 @@ import { DEFAULT_CI_FILE } from '../prompts';
 import type { JsonSchema } from '../protocol/types';
 import { assertHostAllowed } from '../services';
 import { ToolError, type Tool } from '../server';
-import { parseComponentArgument, type ComponentRef } from './componentRef';
+import { parseComponentArgument, requestedVersion, type ComponentRef } from './componentRef';
 import type { ToolContext } from './context';
 import {
   formatIncludeBlock,
@@ -26,8 +26,6 @@ import {
 } from './includeDraft';
 import { collectIncludedComponents } from './includedComponents';
 import { cleanDefault, cleanList, cleanName, cleanNames, cleanText } from './sanitize';
-
-const LISTED_VERSIONS = 10;
 
 const INPUT_SCHEMA: JsonSchema = {
   type: 'object',
@@ -79,6 +77,7 @@ const OUTPUT_SCHEMA: JsonSchema = {
       },
     },
     placeholders: { type: 'array', items: { type: 'string' } },
+    warnings: { type: 'array', items: { type: 'string' } },
     omittedOptionalInputs: { type: 'array', items: { type: 'string' } },
     alreadyIncluded: { type: 'boolean' },
     includedAt: {
@@ -98,17 +97,22 @@ interface PinnedVersion {
   versionSource: 'latest-stable' | 'requested';
 }
 
+/** Latest stable from a fresh version fetch; the catalog's value (as old as its listing) only when the fetch fails. */
 async function latestStableOf(context: ToolContext, catalog: CatalogService, ref: ComponentRef): Promise<string> {
-  const listed = (await catalog.find(ref))?.latestStable;
-  if (listed) return listed;
-  const versions = await context.services.fetchVersions(ref);
+  let versions: string[];
+  try {
+    versions = await context.services.fetchVersions(ref);
+  } catch (error) {
+    const listed = (await catalog.find(ref))?.latestStable;
+    if (listed) return listed;
+    throw error;
+  }
   const tagPattern = catalog.tagPatternFor(ref);
   const scoped = tagPattern ? scopeTagsToComponent(versions, ref.name, tagPattern) : versions;
   const found = latestStableVersion(scoped, { name: ref.name, tagPattern });
   if (found) return found;
-  const shown = cleanNames(versions.slice(0, LISTED_VERSIONS)).join(', ') || 'none';
   throw new ToolError(
-    `No stable version (an X.Y.Z tag) was found for ${cleanName(ref.baseUrl)}. Ask the user which version to pin and pass it as version. Available: ${shown}.`
+    `No stable version (an X.Y.Z tag) was found for ${cleanName(ref.baseUrl)}. Call list_component_versions to see the tags, ask the user which version to pin, and pass it as version.`
   );
 }
 
@@ -167,7 +171,7 @@ export function createDraftComponentIncludeTool(context: ToolContext, catalog: C
       const component = String(args.component);
       const requested = typeof args.version === 'string' ? args.version : undefined;
       const ref = parseComponentArgument(component, requested);
-      const versionGiven = Boolean(requested?.trim()) || component.includes('@');
+      const versionGiven = requestedVersion(component, requested) !== '';
       assertHostAllowed(context.isHostAllowed, ref);
       const { version, versionSource } = await pinFor(context, catalog, ref, versionGiven);
 
@@ -199,6 +203,7 @@ export function createDraftComponentIncludeTool(context: ToolContext, catalog: C
           entry,
           inputs: plan.written.map(describeWritten),
           placeholders: cleanNames(plan.placeholders),
+          ...(plan.warnings.length > 0 ? { warnings: plan.warnings } : {}),
           omittedOptionalInputs: cleanNames(plan.omitted),
           alreadyIncluded: includedAt !== undefined,
           ...(includedAt ? { includedAt } : {}),

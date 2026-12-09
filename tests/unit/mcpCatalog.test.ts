@@ -270,6 +270,32 @@ suite('MCP catalog snapshot', () => {
     assert.equal(discovery.listed.length, 2);
   });
 
+  test('a failed re-list keeps the earlier entries for the failed source and still reports the failure', async () => {
+    const lists: Record<string, CachedComponent[] | Error> = { 'g/a': [component('build', 'g/a')] };
+    const catalog = service(fakeDiscovery({ listings: lists }));
+    await catalog.load();
+    lists['g/a'] = new NetworkError('HTTP 500', { statusCode: 500 });
+    clock += HOUR_MS + 1;
+    const snapshot = await catalog.load();
+    assert.deepStrictEqual(snapshot.entries.map((entry) => entry.name), ['build']);
+    assert.equal(snapshot.failures.length, 1);
+    clock += 1;
+    const again = await catalog.load({ refresh: true });
+    assert.deepStrictEqual(again.entries.map((entry) => entry.name), ['build']);
+  });
+
+  test('a failed re-list falls back to the stored snapshot after a restart, and keeps entries of sources that listed', async () => {
+    const storage = memoryStorage();
+    const sources = [{ path: 'g/a', name: 'A' }, { path: 'g/c', name: 'C' }];
+    const first = { 'g/a': [component('build', 'g/a')], 'g/c': [component('lint', 'g/c')] };
+    await service(fakeDiscovery({ listings: first }), { storage, sources: () => sources }).load();
+    clock += HOUR_MS + 1;
+    const second = { 'g/a': new NetworkError('HTTP 500', { statusCode: 500 }), 'g/c': [component('lint', 'g/c'), component('fmt', 'g/c')] };
+    const snapshot = await service(fakeDiscovery({ listings: second }), { storage, sources: () => sources }).load();
+    assert.deepStrictEqual(snapshot.entries.map((entry) => entry.name).sort(), ['build', 'fmt', 'lint']);
+    assert.deepStrictEqual(snapshot.failures.map((failure) => failure.source), ['A']);
+  });
+
   test('two loads at once share one listing', async () => {
     const discovery = fakeDiscovery({ listings, delayMs: 20 });
     const catalog = service(discovery);

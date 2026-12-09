@@ -92,14 +92,36 @@ suite('draft_component_include', () => {
     assert.equal(output.data?.versionSource, 'latest-stable');
   });
 
-  test("uses the catalog entry's latestStable without listing versions", async () => {
-    const calls2 = calls;
-    const catalog = fakeCatalog({ entry: { latestStable: '1.2.0' } }, calls2);
+  test('a newer tag from the version fetch wins over the catalog latestStable', async () => {
+    const catalog = fakeCatalog({ entry: { latestStable: '1.2.0' } }, calls);
     const output = await createDraftComponentIncludeTool(contextFor(), catalog).run({ component: 'gitlab.com/group/proj/deploy' });
 
+    assert.equal(output.data?.version, '1.4.0');
+    assert.equal(calls.versionLookups, 1);
+  });
+
+  test("falls back to the catalog entry's latestStable when the version fetch fails", async () => {
+    const context = contextFor();
+    context.services.fetchVersions = async () => {
+      throw new Error('offline');
+    };
+    const output = await createDraftComponentIncludeTool(context, fakeCatalog({ entry: { latestStable: '1.2.0' } }, calls)).run({ component: 'gitlab.com/group/proj/deploy' });
+
     assert.equal(output.data?.version, '1.2.0');
-    assert.equal(calls.versionLookups, 0);
-    assert.equal(calls.finds, 1);
+  });
+
+  test('a version fetch failure with nothing in the catalog is the fetch error', async () => {
+    const context = contextFor();
+    context.services.fetchVersions = async () => {
+      throw new Error('offline');
+    };
+    await assert.rejects(createDraftComponentIncludeTool(context, fakeCatalog()).run({ component: 'gitlab.com/group/proj/deploy' }), /offline/);
+  });
+
+  test('a trailing @ with no version is not a requested version', async () => {
+    const output = await createDraftComponentIncludeTool(contextFor(), fakeCatalog()).run({ component: 'gitlab.com/group/proj/deploy@' });
+
+    assert.deepStrictEqual([output.data?.version, output.data?.versionSource], ['1.4.0', 'latest-stable']);
   });
 
   test('a tagPattern picks the full tag out of mixed tags', async () => {
@@ -120,13 +142,14 @@ suite('draft_component_include', () => {
     assert.equal(calls.versionLookups, 0);
   });
 
-  test('no stable version is a tool error that lists the versions', async () => {
+  test('no stable version is a tool error that names no refs and points to list_component_versions', async () => {
     const tool = createDraftComponentIncludeTool(contextFor(['main', '2.0.0-rc.1']), fakeCatalog());
 
     await assert.rejects(tool.run({ component: 'gitlab.com/group/proj/deploy' }), (error: unknown) => {
       assert.ok(error instanceof ToolError);
       assert.match(error.message, /No stable version \(an X\.Y\.Z tag\) was found for https:\/\/gitlab\.com\/group\/proj\/deploy\./);
-      assert.match(error.message, /Available: main, 2\.0\.0-rc\.1\./);
+      assert.ok(!/main|rc\.1|Available/.test(error.message.replace(/list_component_versions/, '')));
+      assert.match(error.message, /list_component_versions/);
       return true;
     });
     assert.deepStrictEqual(calls.fetched, []);
@@ -177,6 +200,23 @@ suite('draft_component_include', () => {
     assert.equal(output.data?.entry, '  - component: gitlab.com/group/proj/deploy@1.4.0\n    inputs:\n      environment: "prod"\n      stage: "deploy"');
     assert.deepStrictEqual(output.data?.placeholders, []);
     assert.deepStrictEqual(output.data?.omittedOptionalInputs, []);
+  });
+
+  test('a default longer than the text cap is not copied: a placeholder and a warning instead', async () => {
+    const context = contextFor();
+    const long = 'x'.repeat(2500);
+    context.services.fetchComponent = async (ref) => ({
+      name: ref.name,
+      description: '',
+      parameters: [{ name: 'script', description: '', required: true, type: 'string', default: long }],
+    });
+    const output = await createDraftComponentIncludeTool(context, fakeCatalog()).run({ component: 'gitlab.com/group/proj/deploy@1.0.0' });
+
+    assert.ok(!String(output.data?.entry).includes('xxx'));
+    assert.ok(!String(output.data?.entry).includes('…'));
+    assert.match(String(output.data?.entry), /script: "TODO: set value"/);
+    assert.deepStrictEqual(output.data?.placeholders, ['script']);
+    assert.match(String((output.data?.warnings as string[])[0]), /script.*too long/);
   });
 
   test('on the repository host the reference uses $CI_SERVER_FQDN and component keeps the literal host', async () => {

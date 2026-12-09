@@ -18,7 +18,7 @@ agent applies them through its own edit and approval flow.
 | `list_component_usages` | Every component and local include, with its line, version, and the input names passed. |
 | `list_component_versions` | Tags, branches, and the latest stable version of a component. |
 | `search_components` | Word search over the components in your `componentSources`: name, path, latest stable version, a one-line description, and input names. Paged. Marks the ones your CI files already include. |
-| `draft_component_include` | The `include:` entry for a component, pinned to the exact latest stable version, with required inputs filled in or marked `TODO: set value`. Text only: the agent adds it to the file. |
+| `draft_component_include` | The `include:` entry for a component, pinned to the exact latest stable version (looked up when you call it), with required inputs filled in or marked `TODO: set value`. A default over 2000 characters is not copied: that input gets the placeholder and a note in `warnings`. Text only: the agent adds it to the file. |
 
 ### Prompts
 
@@ -169,7 +169,8 @@ The first `search_components` call lists every allowed source and stores the res
 `mcp-catalog`. Later calls, also after a restart, reuse it for `cacheTime`. It is listed again when `cacheTime` has
 passed, when `componentSources` changed, or when the agent passes `refresh: true` (at most once a minute). A listing
 where a source failed is not written to the cache directory. It is reused in memory for at most five minutes, and a
-restart lists again. Specs still go through the spec cache above, so the catalog adds no second spec cache.
+restart lists again. When a source fails on a later listing, the entries the earlier listing held for that source
+are kept (from memory, or from the stored copy) and the failure is still reported. Specs still go through the spec cache above, so the catalog adds no second spec cache.
 
 When VS Code starts the server, the extension also writes the specs from its own cache to
 `mcp-seed/components.json` in its storage folder (readable only by you) and passes the path in `GCH_CACHE_SEED`. The

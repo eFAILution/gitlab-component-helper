@@ -147,10 +147,28 @@ export function createCatalogService(options: CatalogOptions): CatalogService {
     }
   };
 
+  /** The new entries plus, for each failed source, what the previous listing of the same sources held for it. */
+  const withPreviousEntries = (
+    entries: readonly CatalogEntry[],
+    failures: readonly SourceFailure[],
+    allowed: readonly ListedSource[],
+    previous: Listing | undefined,
+    fingerprint: string
+  ): readonly CatalogEntry[] => {
+    if (failures.length === 0 || previous?.fingerprint !== fingerprint) return entries;
+    const failed = allowed.filter((source) => failures.some((failure) => failure.source === source.name && failure.host === source.host));
+    const carried = previous.entries.filter((entry) => sourceFor(failed, entry) !== undefined);
+    const byKey = new Map([...carried, ...entries].map((entry) => [componentKey(entry), entry]));
+    return [...byKey].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, entry]) => entry).slice(0, MAX_CATALOG_ENTRIES);
+  };
+
   const list = async (allowed: readonly ListedSource[], fingerprint: string): Promise<Listing> => {
     try {
       lastAttemptAt = now();
-      const { entries, failures, truncated } = await listCatalog(allowed, getDiscovery(), batchSize());
+      const previous = current;
+      const listed = await listCatalog(allowed, getDiscovery(), batchSize());
+      const { failures, truncated } = listed;
+      const entries = withPreviousEntries(listed.entries, failures, allowed, previous, fingerprint);
       const listing: Listing = { fingerprint, fetchedAt: now(), entries, failures, truncated };
       current = listing;
       if (failures.length === 0) await store(listing);
