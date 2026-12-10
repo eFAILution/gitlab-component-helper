@@ -195,7 +195,7 @@ Component data is cached (one hour by default) and API calls are batched, so lar
 
 ### Let Copilot fix your components (beta)
 
-The extension includes an MCP server, so AI agents can check your components the same way the editor does. In Copilot Chat agent mode, the agent can find unknown or missing inputs and outdated versions, look up the exact inputs a component version takes, and apply the fixes. Your editor's normal approval flow still applies.
+The extension includes an MCP server, so AI agents can check your components the same way the editor does. In Copilot Chat agent mode, the agent can find unknown or missing inputs and outdated versions, look up the exact inputs a component version takes, and apply the fixes. It can also suggest components for a new pipeline, but only from the sources in your own settings. Your editor's normal approval flow still applies.
 
 It's off by default. To try it:
 
@@ -205,6 +205,7 @@ It's off by default. To try it:
    - "Find and fix the GitLab CI component problems in this repo."
    - "What inputs does `gitlab.com/components/opentofu/full-pipeline@4.9.0` take, and which am I missing?"
    - "Are any of my components out of date?"
+   - "Set up CI for this repo with our components."
 
 | Tool | What the agent gets |
 |------|---------------------|
@@ -213,6 +214,8 @@ It's off by default. To try it:
 | `get_component_spec` | A component's inputs at a version: type, required, default, allowed values, description |
 | `list_component_versions` | Available versions and the latest stable one |
 | `list_component_usages` | Every component and local include in a file or the workspace |
+| `search_components` | Components from your sources that match plain words, with a short description and input names |
+| `draft_component_include` | An `include:` entry pinned to the latest stable version, with required inputs filled in or marked `TODO: set value` |
 
 The server only reads. It never edits files itself: it suggests edits and the agent applies them. It also keeps your tokens safe:
 
