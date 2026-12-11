@@ -1,0 +1,79 @@
+# Decision record for issue #417. How to fill it in: AGENTS.md, "Issues, branches, and records".
+version: '2.0'
+decisions:
+  ADR-417:
+    title: "Ship a headless gitlab-ci-check CLI on npm, published by trusted publishing"
+    date: '2026-12-04'
+    status: proposed
+    context: |-
+      Issue #417. The extension's checks only run in VS Code, so a team can't
+      require them on every merge request. GitLab's own validation only reads
+      the includes a pipeline applies, and never checks scripts or component
+      versions, so mistakes in tag-only includes and component templates
+      surface late. The MCP server already runs the checks under plain Node,
+      behind the runtime ports, with no vscode import.
+    decision: |-
+      - A CLI, gitlab-ci-check, built from src/cli over the same headless core
+        the MCP server uses (bootstrap, the validation runner, collectFiles),
+        plus ShellCheck through src/core/shellcheck/lintUnits.ts, shared with
+        the extension's provider.
+      - Bundled by esbuild into packages/cli/dist/cli.js with commander and
+        @commander-js/extra-typings as devDependencies, so the npm package has
+        no dependencies.
+      - Every environment variable it reads has an option; the option wins.
+        Output is ESLint's stylish layout, plus an optional GitLab Code Quality
+        report file. Exit codes are 0 clean, 1 findings at or above --fail-on,
+        2 usage error, 3 internal error.
+      - --install-shellcheck downloads a ShellCheck release into the cache
+        directory with Node's built-in fetch, zlib and a small tar reader, and
+        checks its SHA-256 only when --shellcheck-checksum is given.
+      - .github/workflows/publish-cli.yml publishes packages/cli with npm
+        trusted publishing, on workflow_run after CI on beta (dist-tag beta)
+        and after Release on main (dist-tag latest), with the extension's
+        version.
+    rationale:
+      - Reusing the MCP server's headless core keeps the CLI, the editor and
+        the MCP server reporting the same findings.
+      - A dependency-free bundle installs fast with npx and has no supply chain
+        of its own at install time.
+      - "npm allows one trusted publisher per package and checks the workflow
+        that starts the run, so one workflow_run workflow is the only way to
+        publish from both the beta and the main flow without an npm token."
+      - The Release workflow creates the GitHub Release with GITHUB_TOKEN,
+        which doesn't trigger release events, so publishing can't hang off one.
+    alternatives_considered:
+      - name: Run the MCP server from CI
+        rejected_because: It speaks MCP over stdio, returns agent-oriented JSON
+          and has no exit code for findings.
+      - name: Publish from ci.yml and release.yml directly
+        rejected_because: npm allows only one trusted publisher per package.
+      - name: An NPM_TOKEN secret
+        rejected_because: A long-lived token to store and rotate, where trusted
+          publishing needs none and adds provenance.
+      - name: JS-DevTools/npm-publish
+        rejected_because: A third-party action holding id-token write, for
+          what setup-node and npm publish do directly; its own README
+          recommends that for tag-based publishing.
+      - name: Built-in ShellCheck checksums
+        rejected_because: A table to update for every ShellCheck release; the
+          checksum is the user's to pin.
+    consequences:
+      positive:
+        - Teams can run the extension's checks on every merge request, with
+          findings in the Code Quality widget.
+        - No npm token to manage; packages get provenance.
+      negative:
+        - The first version is published by hand, since npm only configures a
+          trusted publisher for a package that exists.
+        - A stable npm release waits for the whole Release run, so a failed
+          Marketplace publish holds it back.
+        - Without --shellcheck-checksum, an installed ShellCheck is trusted on
+          HTTPS alone.
+    references:
+      - src/cli/
+      - src/core/shellcheck/install.ts
+      - src/core/shellcheck/lintUnits.ts
+      - .github/workflows/publish-cli.yml
+      - docs/cli.md
+      - docs/RELEASING.md
+    supersedes: []
