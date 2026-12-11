@@ -8,7 +8,7 @@ import {
   GitLabCatalogData,
   ParsedCatalogData
 } from '../../types/gitlab-catalog';
-import type { GitLabProjectInfo, GitLabTreeItem } from '../../types/api';
+import type { GitLabProjectInfo } from '../../types/api';
 import { HttpClient } from '../../utils/httpClient';
 import { Logger } from '../../utils/logger';
 import { GitLabSpecParser, ComponentVariable } from '../../parsers/specParser';
@@ -368,56 +368,16 @@ export class ComponentFetcher {
       let token = await this.tokenManager.getTokenForProject(cleanGitlabInstance);
       let fetchOptions = token ? { headers: { 'PRIVATE-TOKEN': token } } : undefined;
 
-      // **PARALLEL OPTIMIZATION with GRACEFUL DEGRADATION** - Fetch project info and templates in parallel
-      const [projectInfoResult] = await Promise.allSettled([
-        this.httpClient.fetchJson<GitLabProjectInfo>(
-          `${apiBaseUrl}/projects/${encodeURIComponent(projectPath)}`,
-          fetchOptions
-        ),
-        this.httpClient.fetchJson<GitLabTreeItem[]>(
-          `${apiBaseUrl}/projects/${encodeURIComponent(
-            projectPath
-          )}/repository/tree?path=templates&ref=${ref}`,
-          fetchOptions
-        )
-      ]);
-
+      const projectUrl = `${apiBaseUrl}/projects/${encodeURIComponent(projectPath)}`;
       let projectInfo: GitLabProjectInfo;
-
-      // Handle authentication errors and retry if needed
-      if (projectInfoResult.status === 'rejected') {
-        const err = projectInfoResult.reason;
-        if (isAuthError(err)) {
-          // Prompt for token and retry
-          token = await getRuntime().authPrompt.promptForToken(cleanGitlabInstance, !!token);
-          if (token) {
-            fetchOptions = { headers: { 'PRIVATE-TOKEN': token } };
-            const [retryProjectInfo] = await Promise.allSettled([
-              this.httpClient.fetchJson<GitLabProjectInfo>(
-                `${apiBaseUrl}/projects/${encodeURIComponent(projectPath)}`,
-                fetchOptions
-              ),
-              this.httpClient.fetchJson<GitLabTreeItem[]>(
-                `${apiBaseUrl}/projects/${encodeURIComponent(
-                  projectPath
-                )}/repository/tree?path=templates&ref=${ref}`,
-                fetchOptions
-              )
-            ]);
-
-            if (retryProjectInfo.status === 'rejected') {
-              throw retryProjectInfo.reason;
-            }
-
-            projectInfo = retryProjectInfo.value;
-          } else {
-            throw err;
-          }
-        } else {
-          throw err;
-        }
-      } else {
-        projectInfo = projectInfoResult.value;
+      try {
+        projectInfo = await this.httpClient.fetchJson<GitLabProjectInfo>(projectUrl, fetchOptions);
+      } catch (err) {
+        if (!isAuthError(err)) throw err;
+        token = await getRuntime().authPrompt.promptForToken(cleanGitlabInstance, !!token);
+        if (!token) throw err;
+        fetchOptions = { headers: { 'PRIVATE-TOKEN': token } };
+        projectInfo = await this.httpClient.fetchJson<GitLabProjectInfo>(projectUrl, fetchOptions);
       }
 
       // Fall back to the project's default branch only when no explicit ref was requested.
@@ -426,7 +386,6 @@ export class ComponentFetcher {
       }
       this.logger.debug(`Found project: ${projectInfo.name} (ID: ${projectInfo.id}), using ref: ${ref}`);
 
-      // Re-fetch templates with correct ref and include one subdirectory level.
       const yamlFiles = await fetchAllTemplateFiles(this.httpClient, apiBaseUrl, projectPath, ref, fetchOptions);
       this.logger.debug(`Found ${yamlFiles.length} YAML template files`);
 
