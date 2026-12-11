@@ -2,7 +2,7 @@
   "name": "gitlab-component-helper",
   "displayName": "GitLab Component Helper",
   "description": "Provides intellisense for GitLab CI components",
-  "version": "0.22.0",
+  "version": "0.23.12",
   "icon": "images/icon.png",
   "engines": {
     "node": ">=22.0.0",
@@ -26,15 +26,38 @@
     "redhat.vscode-yaml"
   ],
   "contributes": {
+    "grammars": [
+      {
+        "scopeName": "source.yaml.gitlab-ci-script.injection",
+        "path": "./syntaxes/gitlab-ci-script.injection.tmLanguage.json",
+        "injectTo": [
+          "source.yaml"
+        ]
+      },
+      {
+        "scopeName": "source.yaml.gitlab-ci-script-heredoc.injection",
+        "path": "./syntaxes/gitlab-ci-script-heredoc.injection.tmLanguage.json",
+        "injectTo": [
+          "source.yaml"
+        ]
+      },
+      {
+        "scopeName": "source.yaml.gitlab-ci-script-continuation.injection",
+        "path": "./syntaxes/gitlab-ci-script-continuation.injection.tmLanguage.json",
+        "injectTo": [
+          "source.yaml"
+        ]
+      }
+    ],
     "configuration": {
       "title": "GitLab Component Helper",
       "properties": {
         "gitlabComponentHelper.gitlabToken": {
           "type": "string",
           "default": "",
-          "description": "GitLab API access token (DEPRECATED - stored in plain text). Use the 'GitLab CI: Add Component Project/Group' command instead, which stores tokens encrypted via VS Code SecretStorage.",
-          "deprecationMessage": "Tokens stored here live in plain text in settings.json. Run the 'GitLab CI: Add Component Project/Group' command to migrate to encrypted SecretStorage, then clear this field.",
-          "markdownDescription": "**Deprecated:** Tokens stored here live in plain text in `settings.json`. Run the **GitLab CI: Add Component Project/Group** command instead - it stores tokens encrypted via VS Code SecretStorage. Once migrated, clear this field."
+          "description": "GitLab API access token (DEPRECATED - stored in plain text). Use the 'GitLab Components: Add Component Project/Group' command instead, which stores tokens encrypted via VS Code SecretStorage.",
+          "deprecationMessage": "Tokens stored here live in plain text in settings.json. Run the 'GitLab Components: Add Component Project/Group' command to migrate to encrypted SecretStorage, then clear this field.",
+          "markdownDescription": "**Deprecated:** Tokens stored here live in plain text in `settings.json`. Run the **GitLab Components: Add Component Project/Group** command instead - it stores tokens encrypted via VS Code SecretStorage. Once migrated, clear this field."
         },
         "gitlabComponentHelper.cacheTime": {
           "type": "number",
@@ -211,8 +234,13 @@
             "warning",
             "information"
           ],
-          "default": "warning",
-          "description": "Severity of the 'newer component version available' diagnostic."
+          "default": "information",
+          "description": "Severity of the 'newer component version available' diagnostic. Defaults to Information so updates do not look like problems."
+        },
+        "gitlabComponentHelper.codeLens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a code lens above each component include with its name, an update to the latest version, a details link, and a count of missing required inputs."
         },
         "gitlabComponentHelper.mcp.enabled": {
           "type": "boolean",
@@ -227,6 +255,57 @@
           },
           "default": {},
           "markdownDescription": "Version that completion and the Component Browser offer for a component, keyed by `<instance>/<project path>/<component>`, for example `gitlab.com/components/opentofu/full-pipeline`. The value is a version, or `~latest` for the highest stable version available when you insert. Set from the Component Browser by right-clicking a version dropdown and choosing **Set as Default Version** or **Always Use Latest**."
+        },
+        "gitlabComponentHelper.shellcheck.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Lint before_script, script and after_script blocks in GitLab CI files with ShellCheck. Needs the shellcheck binary; linting is skipped when it is not installed."
+        },
+        "gitlabComponentHelper.shellcheck.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Path to the shellcheck binary. Leave empty to use shellcheck from PATH."
+        },
+        "gitlabComponentHelper.shellcheck.shell": {
+          "type": "string",
+          "enum": [
+            "sh",
+            "bash",
+            "dash",
+            "ksh",
+            "busybox"
+          ],
+          "default": "bash",
+          "description": "Shell dialect ShellCheck checks script blocks against. Match the shell of your job images."
+        },
+        "gitlabComponentHelper.shellcheck.severity": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "info",
+            "style"
+          ],
+          "default": "warning",
+          "description": "Minimum ShellCheck severity to report."
+        },
+        "gitlabComponentHelper.shellcheck.exclude": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(SC)?\\d{4}$"
+          },
+          "default": [],
+          "description": "ShellCheck codes to ignore, e.g. [\"SC2086\"]."
+        },
+        "gitlabComponentHelper.shellcheck.knownVariables": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "CI/CD variables set outside the file (project or group settings), so ShellCheck doesn't report them as unassigned. Names or globs, e.g. [\"deploy_*\"]. Variables defined in the file's variables:, rules: and parallel:matrix are detected automatically."
         }
       }
     },
@@ -239,43 +318,53 @@
     "commands": [
       {
         "command": "gitlab-component-helper.browseComponents",
-        "title": "GitLab CI: Browse Components"
+        "title": "Browse Components",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.refreshComponents",
-        "title": "GitLab CI: Refresh Components Cache"
+        "title": "Refresh Components Cache",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.updateCache",
-        "title": "GitLab CI: Update Cache"
+        "title": "Update Cache",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.resetCache",
-        "title": "GitLab CI: Reset Cache"
+        "title": "Reset Cache",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.showCacheStatus",
-        "title": "GitLab CI: Show Cache Status"
+        "title": "Show Cache Status",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.debugCache",
-        "title": "GitLab CI: Debug Cache (Detailed)"
+        "title": "Debug Cache (Detailed)",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.testProviders",
-        "title": "GitLab CI: Test Providers"
+        "title": "Test Providers",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlabComponentHelper.addProjectToken",
-        "title": "GitLab CI: Add Component Project/Group"
+        "title": "Add Component Project/Group",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.showPerformanceStats",
-        "title": "GitLab CI: Show Performance Statistics"
+        "title": "Show Performance Statistics",
+        "category": "GitLab Components"
       },
       {
         "command": "gitlab-component-helper.updateAllComponentVersions",
-        "title": "GitLab CI: Update All Component Versions to Latest"
+        "title": "Update All Component Versions to Latest",
+        "category": "GitLab Components"
       }
     ],
     "menus": {
@@ -289,6 +378,20 @@
           "when": "gitlabComponentHelper.isCiFile",
           "command": "gitlab-component-helper.updateAllComponentVersions",
           "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "gitlab-component-helper.debugCache",
+          "when": "false"
+        },
+        {
+          "command": "gitlab-component-helper.testProviders",
+          "when": "false"
+        },
+        {
+          "command": "gitlab-component-helper.showPerformanceStats",
+          "when": "false"
         }
       ]
     }
@@ -340,38 +443,40 @@
     "@release-it/conventional-changelog": "^12.0.2",
     "@types/glob": "^9.0.0",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/vscode": "^1.120.0",
     "@types/vscode-webview": "^1.57.5",
-    "@typescript-eslint/eslint-plugin": "^8.72.1",
-    "@typescript-eslint/parser": "^8.72.1",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
     "@vscode/test-electron": "^3.1.0",
     "commitizen": "^4.3.2",
     "conventional-changelog-conventionalcommits": "^9.3.1",
     "cz-conventional-changelog": "^3.3.0",
     "cz-emoji-conventional": "^1.3.0",
     "dateformat": "^5.0.5",
-    "dotenv": "^18.0.9",
+    "dotenv": "^18.0.10",
     "esbuild": "^0.28.2",
-    "eslint": "^10.14.0",
+    "eslint": "^10.15.0",
     "eslint-formatter-gha": "^2.0.1",
     "globals": "^17.14.0",
     "husky": "^9.1.6",
     "is-ci": "^4.0.0",
     "js-yaml": "^5.5.0",
     "jsonc-parser": "3.3.1",
-    "minimatch": "^11.0.5",
+    "minimatch": "^11.0.9",
     "mocha": "^12.0.3",
     "npm-run-all": "^4.1.5",
     "preact": "^11.2.0",
-    "preact-render-to-string": "^6.8.2",
-    "release-it": "^21.1.2",
+    "preact-render-to-string": "^6.8.3",
+    "release-it": "^21.1.3",
     "semver": "^7.8.6",
     "stylelint": "^17.16.0",
     "stylelint-config-standard": "^40.0.0",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.1",
+    "typescript-eslint": "^8.74.0",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.3.2",
     "yaml": "^2.9.1"
   },
   "keywords": [],

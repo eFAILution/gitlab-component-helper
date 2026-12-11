@@ -6,16 +6,20 @@ import type { Logger } from '../../utils/logger';
 const OUTPUT_CHANNEL_NAME = 'GitLab Component Helper';
 const EXTENSION_ID = 'efailution.gitlab-component-helper';
 
-/** Log lines go to the extension's output channel; warnings and errors also go to the developer console. */
+/**
+ * Log lines go to the extension's output channel; warnings and errors also go to the developer console. The channel is
+ * created on the first line, so a quiet session never makes one.
+ */
 export function createOutputChannelSink(): LogSink {
-  const channel = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME);
+  let channel: vscode.OutputChannel | undefined;
+  const getChannel = (): vscode.OutputChannel => (channel ??= vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME));
   return {
     appendLine: (line, level) => {
-      channel.appendLine(line);
+      getChannel().appendLine(line);
       if (level === 'WARN') console.warn(line);
       if (level === 'ERROR') console.error(line);
     },
-    show: (preserveFocus) => channel.show(preserveFocus),
+    show: (preserveFocus) => getChannel().show(preserveFocus),
   };
 }
 

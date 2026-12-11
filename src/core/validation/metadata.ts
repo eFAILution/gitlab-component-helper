@@ -46,6 +46,8 @@ export interface UnknownInputMetadata {
   componentInputs: ComponentParameter[];
   /** Marks this as a single-input diagnostic so the code action only replaces this one input. */
   currentInputOnly: boolean;
+  /** The one declared input that is clearly what was meant (see `closestInputs.ts`); absent when none stands out. */
+  suggestion?: string;
 }
 
 /** Metadata attached to `code: 'missing-required-input'` diagnostics. */
@@ -76,6 +78,15 @@ export interface OutdatedComponentVersionMetadata {
   latestVersion: string;
 }
 
+/** Metadata attached to `code: 'component-url-scheme'` diagnostics (the value starts with `https://`). */
+export interface ComponentUrlSchemeMetadata {
+  code: 'component-url-scheme';
+  /** Component URL as it appears in the document, scheme included. */
+  componentUrl: string;
+  /** The scheme as written (`https://`, `http://`). The diagnostic range covers exactly it. */
+  scheme: string;
+}
+
 /** All diagnostic metadata variants the validation provider attaches. */
 export type DiagnosticMetadata =
   | UnresolvedVariablesMetadata
@@ -83,4 +94,5 @@ export type DiagnosticMetadata =
   | ComponentAuthFailedMetadata
   | UnknownInputMetadata
   | MissingRequiredInputMetadata
-  | OutdatedComponentVersionMetadata;
+  | OutdatedComponentVersionMetadata
+  | ComponentUrlSchemeMetadata;

@@ -3,11 +3,16 @@ components:
     location: src/extension.ts
     purpose: VS Code extension activation and initialization
     responsibilities:
-    - Register providers (hover, completion, validation)
-    - Initialize cache manager
-    - Register commands
+    - Register providers (hover, completion, validation, fix-all, code lens, status bar) and commands only
+    - Defer cache loading and network work until the first GitLab CI file appears (ciActivation.ts) or a command needs components
+    - Load the panel bundle on first use through panelsLoader.ts, never by a static import
     - Setup configuration watchers
-    - Wire centralized error handler
+    - Flush pending cache writes from deactivate()
+    files:
+      ciActivation.ts: Runs a callback once, when the first GitLab CI file is open or comes into view
+      panelsLoader.ts: Lazy require of out/panels.js, typed with import type
+      sharedModules.ts: Registry of stateful modules the panels bundle reads instead of bundling its own copies
+      commands/: Command registrations split by area (cacheCommands, debugCommands, hoverCommands)
     depends_on:
     - providers
     - services
@@ -20,7 +25,17 @@ components:
       completionProvider.ts: Autocomplete for component URLs and versions
       hoverProvider.ts: Documentation on hover
       validationProvider.ts: Input validation with Quick Fixes
-      componentBrowserProvider.ts: Component browser webview UI
+      componentBrowserProvider.ts: Component Browser panel host (one per session; loaded from the panels bundle)
+      componentDetailsPanel.ts: Details panel host, shared by the browser's Details button and the hover
+      componentInserter.ts: Insert or edit a component in the editor (uses componentInsertionPoint and the yaml package)
+      componentDocsMarkdown.ts: Shared component docs markdown for hover and details
+      hoverActions.ts: Hover command-link arguments and the version-bump edit
+      hoverComponentLookup.ts: Resolve the hovered include from cache without the network
+      fixAllProvider.ts: source.fixAll.gitlabComponents code action (safe fixes only, never version bumps)
+      componentStatusBar.ts: Status bar count of components and updates in the active CI file
+      componentCodeLensProvider.ts: Code lens above each include (update, details, missing inputs); gated by codeLens.enabled
+      versionCompletionModel.ts: Ordering and labels for version completion (vscode-free, unit-tested)
+      componentInsertSnippet.ts: Snippet for completion inserts with required inputs as tab stops (vscode-free)
       componentDetector.ts: Detect GitLab CI component usage in YAML
       hoverContentBuilder.ts: Build the hover popup's markdown body (vscode-free, unit-tested)
     depends_on:
@@ -38,7 +53,7 @@ components:
     location: src/services/cache/
     purpose: Multi-tier caching system for GitLab component data
     files:
-      componentCacheManager.ts: 'Orchestrator: lifecycle, refresh scheduling, persistence'
+      componentCacheManager.ts: 'Orchestrator: lifecycle, refresh scheduling, debounced persistence. The constructor does no I/O; ensureInitialized() loads the stored cache once and shares the promise'
       unifiedCache.ts: Single in-memory cache implementation
       projectCache.ts: Project-level component fetch and transform
       versionCache.ts: Version metadata cache with semver sorting
@@ -79,15 +94,20 @@ components:
     - utils
   webview:
     location: src/webview/
-    purpose: Helpers and assets for the webview documents rendered by the providers
+    purpose: Helpers, Preact apps and assets for the webview documents rendered by the panel providers
     files:
+      ui/browser/: Preact app for the Component Browser (tree, search, keyboard navigation, version menu)
+      ui/details/: Preact app for the details panel (inputs, live Will insert preview, extras)
+      ui/common/: Shared Preact pieces (Markdown, Menu, Highlight)
+      views/: Preact views rendered to the document shell on the host (renderDocument)
+      client/: Script entry points built to out/webview/client/, one per webview
       webviewHtml.ts: Nonce, Content-Security-Policy and asset-URI helpers for webview documents
       inlineMarkdown.ts: HTML escaping and inline-Markdown rendering (vscode-free, unit-tested)
       scriptData.ts: Safe JSON serialization for embedding data in a script block (vscode-free, unit-tested)
       clientInlineMarkdown.ts: Source text for the browser-side twin of renderInlineMarkdown (vscode-free, unit-tested)
       styles/: Stylesheets built to out/webview/styles/ and loaded via a CSP'd link
-    notes: Assets under styles/ (and client/ as scripts are extracted) are built by the webview esbuild
-      context and resolved at runtime through assetUri; they are not bundled into out/extension.js.
+    notes: Assets under styles/ and client/ are built by the webview esbuild context and resolved at runtime through
+      assetUri. The host-side rendering (render.ts, views/, ui/ types) is part of out/panels.js, not out/extension.js.
     depends_on:
     - types
   constants:
@@ -158,11 +178,15 @@ components:
     files:
       main.ts: Entry point; claims stdout for the transport, bootstraps, serves
       bootstrap.ts: Builds and locks the runtime from args and env
-      server.ts: Dispatcher, tool registry, argument validation, result size cap
+      server.ts: Dispatcher, tool and prompt registry, argument validation, result size cap
       protocol/: JSON-RPC parsing, MCP types and version negotiation, schema validation
       transport/stdio.ts: Newline-delimited JSON over streams; the only stdout writer
       adapters/: Layered config, env tokens, file storage (0600), guarded workspace, network allowlist, git path
-      tools/: validate_ci_file, get_component_spec, check_component_versions, list_component_usages, list_component_versions
+      tools/: validate_ci_file, get_component_spec, check_component_versions, list_component_usages, list_component_versions, search_components, draft_component_include
+      prompts.ts: MCP prompts; setup_ci tells the agent how to draft include entries for a repository
+      catalog.ts: Cached snapshot of the components in componentSources, listed once and reused for cacheTime
+      catalogDiscovery.ts: Lists componentSources from GitLab into catalog entries; no storage, no clock
+      catalogSearch.ts: Pure word search and paging over catalog entries
       launchConfig.ts: Pure args/env/token hand-off the VS Code provider uses
     depends_on:
     - core
@@ -283,7 +307,7 @@ data_flow:
   component_caching:
   - step: 1
     component: componentCacheManager
-    action: Initialize on extension activation, restore from globalState
+    action: ensureInitialized() on the first GitLab CI file or a command that needs components; restore from globalState
   - step: 2
     component: groupCache
     action: Scan group for projects (batched)
@@ -295,7 +319,7 @@ data_flow:
     action: Fetch and semver-sort available versions
   - step: 5
     component: componentCacheManager
-    action: Persist with TTL, schedule refresh
+    action: Persist through a coalesced writer (one globalState write per 2 s, flushed on deactivate), schedule refresh
   error_handling:
   - step: 1
     component: any_module
@@ -340,7 +364,37 @@ architecture_patterns:
 - pattern: Centralized Error Hierarchy
   usage: Typed error subclasses with codes and user messages
   files: src/errors/
+bundles:
+  extension:
+    output: out/extension.js
+    entry: src/extension.ts
+    config: esbuild.js
+    notes: Activation bundle. Registers providers and commands. Must not contain the panel code, Preact or the yaml package.
+  panels:
+    output: out/panels.js
+    entry: src/panels/entry.ts
+    config: esbuild.panels.js
+    notes: Component Browser, details panel, insertion code, Preact host rendering and the yaml package. Loaded on first use.
+    shared_state: Stateful modules (runtime, logger, service and cache singletons, error classes) are not bundled here; the build
+      replaces them with reads from the registry in src/sharedModules.ts, which panelsLoader.ts fills in before the require.
+  boundary_check:
+    location: scripts/bundleBoundary.js
+    behavior: esbuild.js fails the build when the main bundle's metafile contains a panel-only input or node_modules/yaml
+    tests: tests/unit/panelsBundle.test.ts
+  mcp:
+    output: out/mcp/server.js
+    config: esbuild.mcp.js
+  webview_assets:
+    output: out/webview/
 performance:
+  lazy_activation:
+    behavior: activate() registers only. No cache load, network call or output channel until needed.
+    cache_init: ComponentCacheManager.ensureInitialized() (idempotent, shared promise)
+    output_channel: Created on the first log line (adapters/vscode/logger.ts); Logger.debugLazy skips building costly messages
+    validation: Open documents are revalidated only when isGitLabCIFile is true
+  cache_writes:
+    location: src/utils/coalescedWriter.ts
+    behavior: Writes to globalState are coalesced to one per 2 s and flushed on deactivate and dispose
   monitor:
     location: src/utils/performanceMonitor.ts
     threshold_ms: 1000

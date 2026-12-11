@@ -14,6 +14,8 @@ import type { LocalIncludeOutcome } from '../localInclude';
 import { splitDocumentLines, wholeLineRange, type Finding } from './findings';
 import { findLineForComponent } from './includeLines';
 import { validateLocalInclude, unknownInputRange } from './validateLocalInclude';
+import { closestInput } from './closestInputs';
+import { COMPONENT_SCHEME_REGEX, matchComponentValue } from '../../utils/componentReference';
 
 const logger = Logger.getInstance();
 
@@ -111,6 +113,36 @@ export async function validateIncludes(input: ValidateIncludesInput): Promise<Fi
   return pass.findings;
 }
 
+/**
+ * An error for a `component:` value written with `https://`, which GitLab rejects ("the component path is not
+ * supported"). The range covers just the scheme so the fix deletes it; when the value can't be found on its line
+ * (flow-style includes), the finding covers the line and offers no edit.
+ */
+function componentSchemeFinding(pass: ValidationPass, includeIndex: number, componentUrl: string): Finding | null {
+  const scheme = COMPONENT_SCHEME_REGEX.exec(componentUrl)?.[0];
+  if (!scheme) return null;
+
+  const { input, includes, documentLines } = pass;
+  const line = findLineForComponent(documentLines, includes, includeIndex);
+  const fixed = componentUrl.slice(scheme.length);
+  const message = `GitLab doesn't accept '${scheme}' in a component path. Write it as '${fixed}'.`;
+  const match = matchComponentValue(documentLines[line] ?? '');
+  if (!match?.value.startsWith(scheme)) {
+    return { code: 'component-url-scheme', severity: 'error', message, file: input.file, range: wholeLineRange(documentLines, line) };
+  }
+
+  const range = { line, startCol: match.start, endCol: match.start + scheme.length };
+  return {
+    code: 'component-url-scheme',
+    severity: 'error',
+    message,
+    file: input.file,
+    range,
+    metadata: { code: 'component-url-scheme', componentUrl, scheme },
+    suggestedEdits: [{ file: input.file, range, newText: '', title: `Remove '${scheme}'` }],
+  };
+}
+
 async function validateComponentInclude(
   pass: ValidationPass,
   include: IncludeEntry,
@@ -122,6 +154,9 @@ async function validateComponentInclude(
   // Only the input names: values can be YAML aliases that expand to huge trees if serialized.
   logger.debug(`[ValidationProvider] Include inputs: ${Object.keys(include.inputs ?? {}).join(', ')}`, 'ValidationProvider');
 
+  const schemeFinding = componentSchemeFinding(pass, includeIndex, componentUrl);
+  if (schemeFinding) findings.push(schemeFinding);
+
   const resolved = await input.resolveReference(componentUrl);
   if (!resolved.resolved) {
     const { reason } = resolved;
@@ -130,7 +165,7 @@ async function validateComponentInclude(
       ? `Component URL contains unresolved GitLab variables: '${componentUrl}'. This project is hosted on ${reason.hostname}, not GitLab. GitLab Component Helper requires a GitLab repository to resolve CI/CD variables like $CI_SERVER_FQDN and $CI_PROJECT_PATH.`
       : `Component URL contains unresolved GitLab variables: '${componentUrl}'. Configure component sources in settings to resolve these variables.`;
 
-    const line = findLineForComponent(input.text, includes, includeIndex);
+    const line = findLineForComponent(documentLines, includes, includeIndex);
     findings.push({
       code: 'unresolved-variables',
       severity: 'information',
@@ -184,7 +219,7 @@ async function validateComponentInclude(
   // instead of showing "unknown input" warnings for all inputs. An auth failure gets a
   // distinct message + "update token" quick fix; everything else stays generic.
   if (componentFetchFailed) {
-    const line = findLineForComponent(input.text, includes, includeIndex);
+    const line = findLineForComponent(documentLines, includes, includeIndex);
     const code = componentAuthFailed ? 'component-auth-failed' : 'component-fetch-failed';
     const message = componentAuthFailed
       ? `GitLab token for '${componentUrl}' is missing, invalid, or expired. Update it to validate this component.`
@@ -256,10 +291,13 @@ function validateComponentInputs(
     if (!placed) {
       continue;
     }
+    // Inputs the document already provides can't be the rename target: that would duplicate a key.
+    const renameTargets = componentInputs.map(p => p.name).filter(name => !Object.prototype.hasOwnProperty.call(providedInputs, name));
+    const suggestion = closestInput(providedInput, renameTargets);
     findings.push({
       code: 'unknown-input',
       severity: 'warning',
-      message: `Unknown input '${providedInput}' for component '${component.name}'.`,
+      message: `'${providedInput}' is not an input of '${component.name}'.${suggestion ? ` Did you mean '${suggestion}'?` : ''}`,
       file: input.file,
       range: placed.range,
       // Metadata for code actions - specific to this input only
@@ -271,18 +309,19 @@ function validateComponentInputs(
         availableInputs: componentInputs.map(p => p.name),
         componentInputs: componentInputs, // Include full input details for descriptions
         // Only include the current unknown input, not all provided inputs
-        currentInputOnly: true
+        currentInputOnly: true,
+        ...(suggestion ? { suggestion } : {}),
       },
     });
   }
 
   for (const componentInput of componentInputs) {
     if (componentInput.required && !Object.prototype.hasOwnProperty.call(providedInputs, componentInput.name)) {
-      const line = findLineForComponent(input.text, includes, includeIndex);
+      const line = findLineForComponent(documentLines, includes, includeIndex);
       findings.push({
         code: 'missing-required-input',
         severity: 'error',
-        message: `Missing required input '${componentInput.name}' for component '${component.name}'.`,
+        message: `'${component.name}' needs input '${componentInput.name}' (${componentInput.type || 'string'}).`,
         file: input.file,
         range: wholeLineRange(documentLines, line),
         metadata: {

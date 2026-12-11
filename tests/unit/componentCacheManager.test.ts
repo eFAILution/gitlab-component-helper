@@ -43,9 +43,6 @@ const requireNode = createRequire(__filename);
 const http: typeof import('node:http') = requireNode('node:http');
 const https: typeof import('node:https') = requireNode('node:https');
 
-/** Let the constructor's fire-and-forget load (storage reads, microtasks) finish. */
-const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
-
 suite('ComponentCacheManager storage', () => {
   teardown(() => {
     installFakeRuntime();
@@ -59,12 +56,12 @@ suite('ComponentCacheManager storage', () => {
     await getRuntime().storage.update(CACHE_KEY_COMPONENTS, stored);
 
     const manager = new ComponentCacheManager({ eagerRefresh: false });
-    await settle();
+    await manager.ensureInitialized();
     assert.equal(manager.getCacheInfo().size, 1);
 
     await getRuntime().storage.update(CACHE_KEY_COMPONENTS, undefined);
     manager.persistComponentState();
-    await settle();
+    await manager.flush();
 
     assert.deepStrictEqual(await getRuntime().storage.get(CACHE_KEY_COMPONENTS), stored);
     manager.dispose();
@@ -76,10 +73,48 @@ suite('ComponentCacheManager storage', () => {
     await getRuntime().storage.update(CACHE_KEY_COMPONENTS, storedCache('1.3.0'));
 
     const manager = new ComponentCacheManager({ eagerRefresh: false });
-    await settle();
+    await manager.ensureInitialized();
 
     assert.equal(manager.getCacheInfo().size, 0);
     assert.ok(fake.lines.some((line) => line.includes(`Cache schema upgrade (1.3.0 -> ${CURRENT_CACHE_VERSION})`)));
+    manager.dispose();
+  });
+
+  test('does not read storage or the network until initialized', async () => {
+    installFakeRuntime({}, { storage: createDefaultRuntime().storage });
+    await getRuntime().storage.update(CACHE_KEY_COMPONENTS, storedCache(CURRENT_CACHE_VERSION));
+
+    const manager = new ComponentCacheManager({ eagerRefresh: false });
+    assert.equal(manager.getCacheInfo().size, 0);
+
+    const first = manager.ensureInitialized();
+    assert.equal(manager.ensureInitialized(), first);
+    await first;
+    assert.equal(manager.getCacheInfo().size, 1);
+    manager.dispose();
+  });
+
+  test('keeps an entry added before the stored cache finished loading', async () => {
+    installFakeRuntime({}, { storage: createDefaultRuntime().storage });
+    await getRuntime().storage.update(CACHE_KEY_COMPONENTS, storedCache(CURRENT_CACHE_VERSION));
+
+    const manager = new ComponentCacheManager({ eagerRefresh: false });
+    manager.addDynamicComponent({ ...COMPONENT, name: 'lint' });
+    await manager.getComponents();
+
+    assert.deepStrictEqual((await manager.getComponents()).map((component) => component.name).sort(), ['deploy', 'lint']);
+    manager.dispose();
+  });
+
+  test('ensureLoaded makes stored entries visible to peekCache without a refresh', async () => {
+    installFakeRuntime({}, { storage: createDefaultRuntime().storage });
+    await getRuntime().storage.update(CACHE_KEY_COMPONENTS, storedCache(CURRENT_CACHE_VERSION));
+
+    const manager = new ComponentCacheManager({ eagerRefresh: false });
+    assert.equal(manager.peekCache().components.length, 0);
+    await manager.ensureLoaded();
+
+    assert.equal(manager.peekCache().components.length, 1);
     manager.dispose();
   });
 
@@ -115,7 +150,7 @@ suite('services under plain Node', () => {
   test('the singletons start with eagerRefresh off and make no network calls', async () => {
     const service = getComponentService();
     const manager = getComponentCacheManager({ eagerRefresh: false });
-    await settle();
+    await manager.ensureInitialized();
 
     assert.equal(manager, getComponentCacheManager());
     assert.equal(manager.getCacheInfo().size, 0);

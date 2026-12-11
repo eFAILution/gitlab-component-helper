@@ -1,26 +1,58 @@
 import * as vscode from 'vscode';
 import { createReferenceResolver, getComponentUnderCursor, resolveServerFqdn } from './componentDetector';
 import { getComponentCacheManager } from '../services/cache/componentCacheManager';
-import { getVariableCompletions } from '../utils/gitlabVariables';
+import { provideGitLabVariableCompletions } from './gitlabVariableCompletions';
 import { buildComponentReference, parseVersionCompletionPrefix } from '../utils/componentReference';
 import { Logger } from '../utils/logger';
 import { isGitLabCIFile } from '../utils/gitlabCiFileMatcher';
 import { resolveLocalComponent } from './localComponentResolver';
 import { chooseComponentVersion } from './componentBrowserTransform';
 import { readVersionPreferences } from './versionPreferenceSettings';
+import { buildComponentDocsMarkdown } from './componentDocsMarkdown';
+import { buildComponentInsertSnippet } from './componentInsertSnippet';
+import { buildVersionItemModels, versionsInUse, type VersionItemModel } from './versionCompletionModel';
 import { findCompletionInputContextAtLine, buildInputInsertValue, renderOptionValue, allowedValuesFor } from './completionInputContext';
 import { getComponentService } from '../services/component';
 import { parseComponentIdentity, findCachedComponentVersion, findAnyCachedComponentVersion } from '../utils/cachedComponentLookup';
 import type { ComponentIdentity } from '../utils/cachedComponentLookup';
 import type { Component, ComponentParameter } from '../types/git-component';
 
+/** What a component row needs to build its documentation when the user lands on it. */
+interface ComponentDocsSource {
+  description: string;
+  parameters: ComponentParameter[];
+}
+
+const VERSION_KIND: Record<VersionItemModel['kind'], vscode.CompletionItemKind> = {
+  tag: vscode.CompletionItemKind.Constant,
+  branch: vscode.CompletionItemKind.Reference,
+};
+
 export class CompletionProvider implements vscode.CompletionItemProvider {
   private logger = Logger.getInstance();
+  // Docs are built in resolveCompletionItem. VS Code hands back the same item instance, so the source stays here
+  // rather than on the item, and goes away with the item.
+  private readonly docsSources = new WeakMap<vscode.CompletionItem, ComponentDocsSource>();
+
+  public resolveCompletionItem(
+    item: vscode.CompletionItem,
+    token: vscode.CancellationToken,
+  ): vscode.CompletionItem {
+    const source = this.docsSources.get(item);
+    if (!source || item.documentation || token.isCancellationRequested) {
+      return item;
+    }
+    const markdown = buildComponentDocsMarkdown(source);
+    if (markdown) {
+      item.documentation = new vscode.MarkdownString(markdown);
+    }
+    return item;
+  }
 
   public async provideCompletionItems(
     document: vscode.TextDocument,
     position: vscode.Position,
-    _token: vscode.CancellationToken,
+    token: vscode.CancellationToken,
     _context: vscode.CompletionContext
   ): Promise<vscode.CompletionItem[] | vscode.CompletionList | null> {
     // First check if this is a GitLab CI file
@@ -37,6 +69,9 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
 
     // Check for component input completions first (highest priority)
     const inputCompletions = await this.provideComponentInputCompletions(document, position);
+    if (token.isCancellationRequested) {
+      return null;
+    }
     if (inputCompletions && inputCompletions.length > 0) {
       this.logger.debug(`[CompletionProvider] Providing ${inputCompletions.length} component input completions`, 'CompletionProvider');
       return inputCompletions;
@@ -48,17 +83,20 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
     this.logger.debug(`[CompletionProvider] Version regex match result: ${versionMatch ? 'MATCHED' : 'NO MATCH'}`, 'CompletionProvider');
     if (versionMatch) {
       this.logger.debug(`[CompletionProvider] Detected version completion request after @`, 'CompletionProvider');
-      return this.provideVersionCompletions(linePrefix, position, document.uri);
+      return this.provideVersionCompletions(document, linePrefix, position, token);
     }
 
     // Suggest components after "component: "
     if (linePrefix.trim().endsWith('component:') || linePrefix.trim().endsWith('component: ')) {
       this.logger.debug(`[CompletionProvider] Detected component completion request`, 'CompletionProvider');
-      return this.provideComponentCompletions(document);
+      return this.provideComponentCompletions(document, position, token);
     }
 
     // Detect if we're in a component and suggest parameters
     const component = await getComponentUnderCursor(document, position);
+    if (token.isCancellationRequested) {
+      return null;
+    }
     if (component) {
       this.logger.debug(`[CompletionProvider] Found component context: ${component.name}, providing parameter completions`, 'CompletionProvider');
       return this.provideParameterCompletions(component.parameters);
@@ -68,16 +106,17 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
 
     // Provide GitLab predefined variable completions
     this.logger.debug(`[CompletionProvider] Providing GitLab predefined variable completions`, 'CompletionProvider');
-    return this.provideGitLabVariableCompletions(linePrefix);
+    return provideGitLabVariableCompletions(linePrefix);
   }
 
   /**
    * Provide version/tag completions for a component URL after @
    */
   private async provideVersionCompletions(
+    document: vscode.TextDocument,
     linePrefix: string,
     position: vscode.Position,
-    forUri: vscode.Uri,
+    token: vscode.CancellationToken,
   ): Promise<vscode.CompletionItem[]> {
     this.logger.debug(`[CompletionProvider] Starting version completions for: "${linePrefix}"`, 'CompletionProvider');
 
@@ -98,7 +137,10 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
     this.logger.debug(`[CompletionProvider] Component URL base: ${componentUrlBase}`, 'CompletionProvider');
     this.logger.debug(`[CompletionProvider] Current version input: "${currentVersionInput}"`, 'CompletionProvider');
 
-    const resolved = await createReferenceResolver(forUri)(componentUrlBase);
+    const resolved = await createReferenceResolver(document.uri)(componentUrlBase);
+    if (token.isCancellationRequested) {
+      return [];
+    }
     if (!resolved.resolved) {
       this.logger.debug(`[CompletionProvider] Can't resolve GitLab variables for version completion: ${componentUrlBase}`, 'CompletionProvider');
       return [];
@@ -121,6 +163,9 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
       // Get components from cache and find the specific component
       const cacheManager = getComponentCacheManager();
       const components = await cacheManager.getComponents();
+      if (token.isCancellationRequested) {
+        return [];
+      }
 
       // Find the component by gitlab instance, project path, and component name
       const targetComponent = components.find(comp =>
@@ -145,43 +190,21 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
           this.logger.error(`[CompletionProvider] Error fetching versions: ${error}`, 'CompletionProvider');
           availableVersions = ['main', 'master']; // fallback
         }
+        if (token.isCancellationRequested) {
+          return [];
+        }
       }
 
       this.logger.info(`[CompletionProvider] Found ${availableVersions.length} versions: ${availableVersions.slice(0, 5).join(', ')}`, 'CompletionProvider');
 
-      // Create completion items for each version
-      const completionItems: vscode.CompletionItem[] = [];
-      // Filter versions based on current input
-      const filteredVersions = availableVersions.filter(version =>
-        version.toLowerCase().includes(currentVersionInput.toLowerCase())
-      );
-      // The version the component would be inserted with leads the list, so the 10-entry cap never drops it.
-      const chosenVersion = chooseComponentVersion(availableVersions, targetComponent, readVersionPreferences(), 'main');
-      const orderedVersions = filteredVersions.includes(chosenVersion)
-        ? [chosenVersion, ...filteredVersions.filter(version => version !== chosenVersion)]
-        : filteredVersions;
-      // Limit to top 10 versions to avoid overwhelming the user
-      const versionsToShow = orderedVersions.slice(0, 10);
-      for (const version of versionsToShow) {
-        const item = new vscode.CompletionItem(version, vscode.CompletionItemKind.Reference);
-        item.detail = `Version ${version}`;
-        item.documentation = `Use version ${version} of component ${componentName}`;
-        // Set the insertion text to just the version (since we're after the @)
-        item.insertText = version;
-        item.range = versionRange;
-        // Add sort priority based on version type
-        if (version === chosenVersion) {
-          item.sortText = '0' + version;
-          item.preselect = true;
-        } else if (version === 'main' || version === 'master') {
-          item.sortText = '1' + version; // High priority for main branches
-        } else if (version.match(/^\d+\.\d+\.\d+$/)) {
-          item.sortText = '2' + version; // Medium priority for semantic versions
-        } else {
-          item.sortText = '3' + version; // Lower priority for other versions
-        }
-        completionItems.push(item);
-      }
+      // The ref a plain insert would pin stays preselected, but never reorders the semver-first list.
+      const models = buildVersionItemModels({
+        versions: availableVersions,
+        partial: currentVersionInput,
+        preferred: chooseComponentVersion(availableVersions, targetComponent, readVersionPreferences(), 'main'),
+        inFile: versionsInUse(document.getText(), componentUrlBase, position.line),
+      });
+      const completionItems = models.map(model => this.toVersionItem(model, versionRange));
       this.logger.debug(`[CompletionProvider] Created ${completionItems.length} version completion items`, 'CompletionProvider');
       return completionItems;
     } catch (err) {
@@ -190,14 +213,34 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
     }
   }
 
+  private toVersionItem(model: VersionItemModel, range: vscode.Range): vscode.CompletionItem {
+    const item = new vscode.CompletionItem(
+      { label: model.label, description: model.description },
+      VERSION_KIND[model.kind],
+    );
+    // Insert just the ref, since the cursor is already after the `@`.
+    item.insertText = model.label;
+    item.range = range;
+    item.sortText = model.sortText;
+    item.preselect = model.preselect;
+    return item;
+  }
+
   /**
    * Provide component completions after "component: "
    */
-  private async provideComponentCompletions(document: vscode.TextDocument): Promise<vscode.CompletionItem[]> {
+  private async provideComponentCompletions(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+    token: vscode.CancellationToken,
+  ): Promise<vscode.CompletionItem[]> {
     this.logger.debug(`[CompletionProvider] Providing component completions`, 'CompletionProvider');
 
     const cacheManager = getComponentCacheManager();
     const components = await cacheManager.getComponents();
+    if (token.isCancellationRequested) {
+      return [];
+    }
 
     this.logger.debug(`[CompletionProvider] Found ${components.length} components in cache`, 'CompletionProvider');
 
@@ -205,6 +248,16 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
     const seenComponents = new Set<string>();
     const preferences = readVersionPreferences();
     const serverFqdn = await resolveServerFqdn(document.uri);
+    if (token.isCancellationRequested) {
+      return [];
+    }
+    const lines = document.getText().split('\n');
+    const textAfterCursor = document.lineAt(position.line).text.slice(position.character);
+    // One probe says whether this `component:` line can take an `inputs:` block at all, so each row only has to
+    // build its own snippet.
+    const canAddInputs = buildComponentInsertSnippet({
+      lines, lineIndex: position.line, componentUrl: '', requiredInputs: ['probe'], textAfterCursor,
+    }) !== undefined;
 
     for (const component of components) {
       // Create a unique key for each component to avoid duplicates
@@ -226,25 +279,23 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
         serverFqdn,
       );
 
-      const item = new vscode.CompletionItem(component.name, vscode.CompletionItemKind.Module);
-      item.detail = `Component from ${component.source}`;
+      // Version and project on every row, so same-named components from two sources can be told apart.
+      const item = new vscode.CompletionItem(
+        { label: component.name, detail: ` @${bestVersion}`, description: component.sourcePath },
+        vscode.CompletionItemKind.Module,
+      );
+      this.docsSources.set(item, { description: component.description, parameters: component.parameters ?? [] });
 
-      let documentation = `**${component.name}**\n\n`;
-      if (component.description) {
-        documentation += `${component.description}\n\n`;
+      const requiredInputs = (component.parameters ?? []).filter(param => param.required).map(param => param.name);
+      const snippet = canAddInputs
+        ? buildComponentInsertSnippet({ lines, lineIndex: position.line, componentUrl, requiredInputs, textAfterCursor })
+        : undefined;
+      if (snippet) {
+        // VS Code re-applies the line's leading whitespace to the snippet's continuation lines.
+        item.insertText = new vscode.SnippetString(snippet);
+      } else {
+        item.insertText = componentUrl;
       }
-      documentation += `**Source:** ${component.source}\n`;
-      documentation += `**Instance:** ${component.gitlabInstance}\n`;
-      if (component.availableVersions && component.availableVersions.length > 0) {
-        documentation += `**Available versions:** ${component.availableVersions.slice(0, 5).join(', ')}${component.availableVersions.length > 5 ? '...' : ''}\n`;
-      }
-      if (component.parameters && component.parameters.length > 0) {
-        documentation += `**Parameters:** ${component.parameters.length}\n`;
-      }
-
-      item.documentation = new vscode.MarkdownString(documentation);
-
-      item.insertText = componentUrl;
       completionItems.push(item);
     }
 
@@ -257,58 +308,10 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
       const item = new vscode.CompletionItem(param.name, vscode.CompletionItemKind.Property);
       item.documentation = new vscode.MarkdownString(param.description);
 
-      if (param.default !== undefined) {
-        item.insertText = new vscode.SnippetString(`${param.name}: \${1:${param.default}}`);
-      } else {
-        item.insertText = new vscode.SnippetString(`${param.name}: \${1}`);
-      }
+      item.insertText = new vscode.SnippetString(`${param.name}: ${buildInputInsertValue(param)}`);
 
       return item;
     });
-  }
-
-  /**
-   * Provide GitLab predefined variable completions
-   */
-  private provideGitLabVariableCompletions(linePrefix: string): vscode.CompletionItem[] {
-    this.logger.debug(`[CompletionProvider] Providing GitLab predefined variable completions`, 'CompletionProvider');
-
-    const completionItems: vscode.CompletionItem[] = [];
-
-    // Check if we're in a context where $ variables are expected
-    const lastChar = linePrefix.slice(-1);
-    const beforeCursor = linePrefix.slice(-10); // Look at last 10 characters
-
-    // If $ was just typed, provide all variables
-    const shouldProvideVariables = lastChar === '$' || beforeCursor.includes('$');
-
-    if (shouldProvideVariables) {
-      // Use the new GitLab variables utility for completions
-      const variables = getVariableCompletions();
-
-      for (const variable of variables) {
-        const item = new vscode.CompletionItem(`$${variable.name}`, vscode.CompletionItemKind.Variable);
-        item.detail = variable.description;
-        item.documentation = new vscode.MarkdownString(`**GitLab Predefined Variable**\n\n${variable.description}\n\n**Example:** \`${variable.example}\``);
-        item.insertText = variable.name; // Don't include $ since it might already be typed
-
-        completionItems.push(item);
-      }
-    } else {
-      // Provide context-sensitive completions for partial matches
-      const variables = getVariableCompletions(linePrefix);
-
-      for (const variable of variables) {
-        const item = new vscode.CompletionItem(variable.name, vscode.CompletionItemKind.Variable);
-        item.detail = variable.description;
-        item.documentation = new vscode.MarkdownString(`**GitLab Predefined Variable**\n\n${variable.description}\n\n**Example:** \`${variable.example}\``);
-
-        completionItems.push(item);
-      }
-    }
-
-    this.logger.debug(`[CompletionProvider] Created ${completionItems.length} GitLab variable completion items`, 'CompletionProvider');
-    return completionItems;
   }
 
   // Enhanced method to detect if we're in a component inputs section and provide input completions
@@ -457,7 +460,7 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
     }
     try {
       const fetched = await getComponentService().getComponentFromUrl(expandedUrl);
-      if (!fetched) {
+      if (!fetched || fetched.fetchFailure) {
         return null;
       }
       getComponentCacheManager().addDynamicComponent({

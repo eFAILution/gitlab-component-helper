@@ -24,8 +24,15 @@ export interface ConfigValues {
   additionalFileGlobs: string[];
   'versionCheck.enabled': boolean;
   'versionCheck.severity': 'warning' | 'information';
+  'codeLens.enabled': boolean;
   versionPreferences: Record<string, string>;
   'mcp.enabled': boolean;
+  'shellcheck.enabled': boolean;
+  'shellcheck.path': string;
+  'shellcheck.shell': 'sh' | 'bash' | 'dash' | 'ksh' | 'busybox';
+  'shellcheck.severity': 'error' | 'warning' | 'info' | 'style';
+  'shellcheck.exclude': string[];
+  'shellcheck.knownVariables': string[];
 }
 
 /** A setting name without the `gitlabComponentHelper.` prefix. */
@@ -66,7 +73,14 @@ export const CONFIG_DEFAULTS: Readonly<ConfigValues> = Object.freeze({
   'discovery.templateFileNames': ['template.yml', 'template.yaml'],
   additionalFileGlobs: [],
   'versionCheck.enabled': true,
-  'versionCheck.severity': 'warning',
+  'versionCheck.severity': 'information',
+  'codeLens.enabled': true,
   versionPreferences: {},
   'mcp.enabled': false,
+  'shellcheck.enabled': true,
+  'shellcheck.path': '',
+  'shellcheck.shell': 'bash',
+  'shellcheck.severity': 'warning',
+  'shellcheck.exclude': [],
+  'shellcheck.knownVariables': [],
 });

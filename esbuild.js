@@ -1,6 +1,9 @@
 const esbuild = require('esbuild');
 const fs = require('fs');
 const { mcpConfig } = require('./esbuild.mcp');
+const { panelsConfig } = require('./esbuild.panels');
+const { shellcheckConfig } = require('./esbuild.shellcheck');
+const { findBundleViolations } = require('./scripts/bundleBoundary');
 
 const production = process.argv.includes('--production');
 const watch = process.argv.includes('--watch');
@@ -54,6 +57,21 @@ function reportErrors(result, label) {
 }
 
 /**
+ * Fails the build when panel-only code or the `yaml` package ends up in the activation bundle.
+ *
+ * @type {import('esbuild').Plugin}
+ */
+const bundleBoundaryPlugin = {
+  name: 'bundle-boundary',
+  setup(build) {
+    build.onEnd((result) => {
+      if (!result.metafile) return;
+      findBundleViolations(Object.keys(result.metafile.inputs)).forEach((text) => result.errors.push({ text }));
+    });
+  },
+};
+
+/**
  * Build config for the Node-side extension bundle.
  */
 const extensionConfig = {
@@ -69,11 +87,12 @@ const extensionConfig = {
   logLevel: 'silent',
   // Additional optimizations
   treeShaking: true,
-  metafile: production,
+  metafile: true,
   // Drop console logs in production for smaller bundle
   drop: production ? ['console', 'debugger'] : [],
   plugins: [
-    /* add to the end of plugins array */
+    // Before the problem matcher, so the errors it adds are reported with the rest.
+    bundleBoundaryPlugin,
     esbuildProblemMatcherPlugin,
   ],
 };
@@ -142,7 +161,15 @@ async function main() {
     ...mcpConfig({ production }),
     plugins: [...mcpConfig().plugins, errorReporterPlugin('mcp')],
   });
-  const contexts = [ctx, webviewCtx, mcpCtx];
+  const panelsCtx = await esbuild.context({
+    ...panelsConfig({ production }),
+    plugins: [...panelsConfig().plugins, errorReporterPlugin('panels')],
+  });
+  const shellcheckCtx = await esbuild.context({
+    ...shellcheckConfig({ production }),
+    plugins: [...shellcheckConfig().plugins, errorReporterPlugin('shellcheck')],
+  });
+  const contexts = [ctx, webviewCtx, mcpCtx, panelsCtx, shellcheckCtx];
   if (watch) {
     await Promise.all(contexts.map((context) => context.watch()));
   } else {

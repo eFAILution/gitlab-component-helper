@@ -69,10 +69,10 @@ workflows:
       file: package.json
       section: contributes.commands
       add: "{\n  \"command\": \"gitlab-component-helper.{commandName}\",\n  \"title\"\
-        : \"GitLab CI: {Title}\"\n}\n"
+        : \"{Title}\",\n  \"category\": \"GitLab Components\"\n}\n"
     - action: add_tests
       location: tests/integration/{command-name}.test.js
-    reference: browseComponents command in src/extension.ts
+    reference: browseComponents command in src/extension.ts, or the cache commands in src/commands/
   run_tests:
     description: Run test suite
     command: npm test
@@ -104,7 +104,7 @@ workflows:
       command: npm run check-types
     - action: package_extension
       command: npm run package
-      output: out/extension.js (production build)
+      output: out/extension.js (activation bundle) and out/panels.js (lazy panel bundle), production build. The build fails if panel code or the yaml package reaches out/extension.js (scripts/bundleBoundary.js)
     - action: create_vsix
       command: vsce package
       output: gitlab-component-helper-{version}.vsix

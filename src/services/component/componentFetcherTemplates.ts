@@ -90,6 +90,7 @@ export function deriveComponentName(
  */
 export interface CatalogHttpClient {
   fetchJson<T = unknown>(url: string, options?: { headers?: Record<string, string> }): Promise<T>;
+  fetchAllPages<T = unknown>(url: string, options?: { headers?: Record<string, string> }): Promise<T[]>;
   fetchText(url: string, options?: { headers?: Record<string, string> }): Promise<string>;
   processBatch<T, R>(items: T[], processor: (item: T) => Promise<R>, batchSize?: number): Promise<R[]>;
 }
@@ -97,6 +98,7 @@ export interface CatalogHttpClient {
 /**
  * Fetch the YAML template files for a project, scanning `templates/` plus one nested directory level.
  *
+ * Every page of each tree listing is read: GitLab returns 20 entries per page by default.
  * Subdirectory contents that fail to fetch degrade to an empty list so one bad folder doesn't sink the scan.
  *
  * @param http        HTTP client used for the tree requests.
@@ -115,8 +117,8 @@ export async function fetchAllTemplateFiles(
 ): Promise<GitLabTreeItem[]> {
   const treeUrl = `${apiBaseUrl}/projects/${encodeURIComponent(projectPath)}/repository/tree?path=templates&ref=${ref}`;
   const topLevel = await http
-    .fetchJson<GitLabTreeItem[]>(treeUrl, fetchOptions)
-    .catch(() => [] as GitLabTreeItem[]);
+    .fetchAllPages<GitLabTreeItem>(treeUrl, fetchOptions)
+    .catch((): GitLabTreeItem[] => []);
 
   const yamlFiles: GitLabTreeItem[] = filterYamlBlobs(topLevel);
 
@@ -124,8 +126,8 @@ export async function fetchAllTemplateFiles(
   for (const subdir of subdirs) {
     const subdirUrl = `${apiBaseUrl}/projects/${encodeURIComponent(projectPath)}/repository/tree?path=${encodeURIComponent('templates/' + subdir.name)}&ref=${ref}`;
     const subdirContents = await http
-      .fetchJson<GitLabTreeItem[]>(subdirUrl, fetchOptions)
-      .catch(() => [] as GitLabTreeItem[]);
+      .fetchAllPages<GitLabTreeItem>(subdirUrl, fetchOptions)
+      .catch((): GitLabTreeItem[] => []);
     yamlFiles.push(...filterYamlBlobs(subdirContents));
   }
 
