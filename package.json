@@ -437,7 +437,7 @@
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.0.2",
-    "@csstools/stylelint-formatter-github": "^2.0.0",
+    "@csstools/stylelint-formatter-github": "^3.0.0",
     "@digitalroute/cz-conventional-changelog-for-jira": "^8.0.1",
     "@eslint/js": "^10.0.1",
     "@release-it/conventional-changelog": "^12.0.2",
