@@ -29,7 +29,9 @@ decisions:
         merge request.
       - --install-shellcheck downloads a ShellCheck release into the cache
         directory with Node's built-in fetch, zlib and a small tar reader, and
-        checks its SHA-256 only when --shellcheck-checksum is given.
+        checks its SHA-256 on every run: against checksums built in for the
+        default ShellCheck version, or --shellcheck-checksum, which any other
+        version needs.
       - packages/cli has the extension's version, set by release-it's
         after:bump hook. A publish-npm job in Publish Beta (dist-tag beta) and
         in Release (dist-tag latest) runs npm stage publish with npm trusted
@@ -65,9 +67,9 @@ decisions:
         rejected_because: A third-party action holding id-token write, for
           what setup-node and npm publish do directly; its own README
           recommends that for tag-based publishing.
-      - name: Built-in ShellCheck checksums
-        rejected_because: A table to update for every ShellCheck release; the
-          checksum is the user's to pin.
+      - name: Check the ShellCheck archive only when --shellcheck-checksum is given
+        rejected_because: Most jobs would run the default unchecked, and a
+          tampered archive in a shared job cache would be extracted and run.
     consequences:
       positive:
         - Teams can run the extension's checks on every merge request, with
@@ -79,8 +81,8 @@ decisions:
           succeeded stages a duplicate to reject.
         - A trusted publisher expires if it hasn't staged within 2 days of being
           added, so each is added just before its workflow first runs.
-        - Without --shellcheck-checksum, an installed ShellCheck is trusted on
-          GitHub's HTTPS download and, on later runs, the job cache.
+        - Bumping DEFAULT_SHELLCHECK_VERSION means updating its four checksums,
+          taken from the digests GitHub records for the release files.
     references:
       - src/cli/
       - src/core/shellcheck/install.ts
@@ -89,6 +91,6 @@ decisions:
       - .github/workflows/release.yml
       - .release-it.json
       - .release-it.beta.json
-      - docs/cli.md
+      - packages/cli/README.md
       - docs/RELEASING.md
     supersedes: []

@@ -1,6 +1,6 @@
 /**
- * Download a ShellCheck release from GitHub into a cache directory, check its SHA-256 when one is given, and unpack the
- * binary. Used by the CLI's `--install-shellcheck`, so a CI job needs no ShellCheck in its image.
+ * Download a ShellCheck release from GitHub into a cache directory, check its SHA-256, and unpack the binary. Used by
+ * the CLI's `--install-shellcheck`, so a CI job needs no ShellCheck in its image.
  */
 
 import { createHash, randomUUID } from 'node:crypto';
@@ -9,6 +9,19 @@ import * as path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
 export const DEFAULT_SHELLCHECK_VERSION = 'v0.12.0';
+
+/** A ShellCheck build `--install-shellcheck` can download, named as its release files are. */
+export type ShellcheckBuild = 'darwin.aarch64' | 'darwin.x86_64' | 'linux.aarch64' | 'linux.x86_64';
+
+// The SHA-256 GitHub records for each build of DEFAULT_SHELLCHECK_VERSION. Update them with the version: run
+// `npm run shellcheck:checksums -- <version>` and paste its output here.
+export const DEFAULT_SHELLCHECK_CHECKSUMS: Readonly<Record<ShellcheckBuild, string>> = {
+  'darwin.aarch64': 'c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307',
+  'darwin.x86_64': '5d7d970bb3b1f4bbc085bb832931732628969873df9e13678cd0204ab540fc65',
+  'linux.aarch64': '67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed',
+  'linux.x86_64': '11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e',
+};
+
 const RELEASE_URL = 'https://github.com/koalaman/shellcheck/releases/download';
 
 const ATTEMPTS = 3;
@@ -22,7 +35,7 @@ export class ShellcheckInstallError extends Error {}
 export interface InstallShellcheckOptions {
   /** Release tag, such as `v0.12.0`. */
   version: string;
-  /** Expected SHA-256 of the archive. Without one, the archive isn't checked. */
+  /** Expected SHA-256 of the archive. Defaults to the built-in one for `DEFAULT_SHELLCHECK_VERSION`. */
   checksum?: string;
   /** Directory the archive and binary are kept in. */
   cacheDir: string;
@@ -42,7 +55,7 @@ export interface InstallShellcheckOptions {
  * @returns The build name, such as `linux.x86_64`.
  * @throws {ShellcheckInstallError} When ShellCheck publishes no `.tar.gz` build for the platform.
  */
-export function shellcheckBuild(platform: NodeJS.Platform, arch: string): string {
+export function shellcheckBuild(platform: NodeJS.Platform, arch: string): ShellcheckBuild {
   const os = platform === 'linux' || platform === 'darwin' ? platform : undefined;
   const cpu = arch === 'x64' ? 'x86_64' : arch === 'arm64' ? 'aarch64' : undefined;
   if (!os || !cpu) {
@@ -174,26 +187,31 @@ async function readCached(file: string): Promise<Buffer | undefined> {
 }
 
 /**
- * Makes a ShellCheck release ready to run. The archive is kept in the cache and, given a checksum, checked on every
- * run, so a tampered or broken cache is downloaded again rather than trusted; the binary is unpacked from it each time.
+ * Makes a ShellCheck release ready to run. The archive is kept in the cache and checked on every run, so a tampered
+ * or broken cache is downloaded again rather than trusted; the binary is unpacked from it each time.
  *
- * @param options - Version, optional checksum and cache directory.
+ * @param options - Version, checksum and cache directory.
  * @returns The path of the unpacked binary.
- * @throws {ShellcheckInstallError} When the platform has no build, the download fails, or the checksum doesn't match.
+ * @throws {ShellcheckInstallError} When the platform has no build, there's no checksum for the version, the download
+ * fails, or the checksum doesn't match.
  */
 export async function installShellcheck(options: InstallShellcheckOptions): Promise<string> {
   const build = shellcheckBuild(options.platform ?? process.platform, options.arch ?? process.arch);
   const archiveName = `shellcheck-${options.version}.${build}.tar.gz`;
-  const expected = options.checksum?.toLowerCase();
+  const builtIn = options.version === DEFAULT_SHELLCHECK_VERSION ? DEFAULT_SHELLCHECK_CHECKSUMS[build] : undefined;
+  const expected = options.checksum?.toLowerCase() ?? builtIn;
+  if (!expected) {
+    throw new ShellcheckInstallError(`ShellCheck ${options.version} needs --shellcheck-checksum; only ${DEFAULT_SHELLCHECK_VERSION} has built-in checksums.`);
+  }
   const dir = path.join(options.cacheDir, 'shellcheck', options.version, build);
   const archiveFile = path.join(dir, archiveName);
   await mkdir(dir, { recursive: true });
 
   let archive = await readCached(archiveFile);
-  if (!archive || (expected && sha256(archive) !== expected)) {
+  if (!archive || sha256(archive) !== expected) {
     archive = await download(`${options.baseUrl ?? RELEASE_URL}/${options.version}/${archiveName}`, options.retryDelayMs ?? 1000);
     const actual = sha256(archive);
-    if (expected && actual !== expected) {
+    if (actual !== expected) {
       throw new ShellcheckInstallError(`${archiveName} has SHA-256 ${actual}, expected ${expected}.`);
     }
     await writeAtomic(archiveFile, archive, 0o644);

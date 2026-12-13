@@ -144,7 +144,8 @@ const HELP_AFTER = `
 Exit codes:
   0  no finding at or above --fail-on
   1  at least one finding at or above --fail-on
-  2  usage error: a bad option, a path that matches nothing, or ShellCheck missing when scripts is in --checks
+  2  usage error: a bad option, a path that matches nothing, ShellCheck missing when scripts is in --checks, or
+     a --shellcheck-version other than the default without --shellcheck-checksum
   3  internal error, a file that couldn't be read, or --install-shellcheck couldn't download or verify ShellCheck
   4  with --strict, no finding at or above --fail-on but a check couldn't run in full
 
@@ -189,13 +190,13 @@ export function createProgram(version: string, cwd: string) {
     .addOption(new Option('--shellcheck-path <path>', 'ShellCheck binary (default: shellcheck on PATH)'))
     .addOption(new Option('--install-shellcheck', 'download ShellCheck into the cache directory and run it instead of one on PATH').conflicts('shellcheckPath'))
     .addOption(
-      new Option('--shellcheck-version <version>', 'ShellCheck release --install-shellcheck downloads; implies --install-shellcheck')
+      new Option('--shellcheck-version <version>', 'ShellCheck release --install-shellcheck downloads; any but the default needs --shellcheck-checksum; implies --install-shellcheck')
         .argParser(parseShellcheckVersion)
         .default(DEFAULT_SHELLCHECK_VERSION)
         .implies({ installShellcheck: true })
     )
     .addOption(
-      new Option('--shellcheck-checksum <sha256>', 'SHA-256 the ShellCheck archive for this platform must have (checked only when given); implies --install-shellcheck')
+      new Option('--shellcheck-checksum <sha256>', 'SHA-256 the ShellCheck archive for this platform must have (default: built in for the default version); implies --install-shellcheck')
         .argParser(parseChecksum)
         .implies({ installShellcheck: true })
     )

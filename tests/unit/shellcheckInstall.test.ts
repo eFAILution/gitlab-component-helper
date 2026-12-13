@@ -12,11 +12,20 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installShellcheck, shellcheckBuild, ShellcheckInstallError } from '../../src/core/shellcheck/install';
+import {
+  DEFAULT_SHELLCHECK_CHECKSUMS,
+  DEFAULT_SHELLCHECK_VERSION,
+  installShellcheck,
+  shellcheckBuild,
+  ShellcheckInstallError,
+  type ShellcheckBuild,
+} from '../../src/core/shellcheck/install';
 
 const VERSION = 'v9.9.9';
-const BUILD = 'linux.x86_64';
+const BUILD: ShellcheckBuild = 'linux.x86_64';
 const ARCHIVE = `shellcheck-${VERSION}.${BUILD}.tar.gz`;
+// The fake archive is served for the default version too, so its built-in checksum is checked against it.
+const SERVED = [`/${VERSION}/${ARCHIVE}`, `/${DEFAULT_SHELLCHECK_VERSION}/shellcheck-${DEFAULT_SHELLCHECK_VERSION}.${BUILD}.tar.gz`];
 
 suite('installShellcheck', function () {
   if (process.platform === 'win32') return;
@@ -43,7 +52,7 @@ suite('installShellcheck', function () {
       const status = failures.shift();
       if (status) {
         response.writeHead(status).end();
-      } else if (request.url === `/${VERSION}/${ARCHIVE}`) {
+      } else if (SERVED.includes(request.url ?? '')) {
         response.writeHead(200).end(archive);
       } else {
         response.writeHead(404).end();
@@ -107,11 +116,23 @@ suite('installShellcheck', function () {
     assert.throws(() => readFileSync(join(cacheDir, 'shellcheck', VERSION, BUILD, 'shellcheck')));
   });
 
-  test('without a checksum, the archive is installed and its cached copy reused as is', async () => {
-    const binary = await install({ checksum: undefined });
-    assert.equal(spawnSync(binary, { encoding: 'utf8' }).stdout, 'fake-shellcheck\n');
-    await install({ checksum: undefined });
+  test('without a checksum, the default version is checked against its built-in one', async () => {
+    const pinned = DEFAULT_SHELLCHECK_CHECKSUMS[BUILD];
+    await assert.rejects(install({ version: DEFAULT_SHELLCHECK_VERSION, checksum: undefined }), (error) => {
+      assert.ok(error instanceof ShellcheckInstallError);
+      assert.ok(error.message.endsWith(`expected ${pinned}.`));
+      return true;
+    });
     assert.equal(requests.length, 1);
+  });
+
+  test('without a checksum, any other version is refused before downloading', async () => {
+    await assert.rejects(install({ checksum: undefined }), /ShellCheck v9\.9\.9 needs --shellcheck-checksum/);
+    assert.equal(requests.length, 0);
+  });
+
+  test('every built-in checksum is a SHA-256 digest', () => {
+    for (const checksum of Object.values(DEFAULT_SHELLCHECK_CHECKSUMS)) assert.match(checksum, /^[0-9a-f]{64}$/);
   });
 
   test('server errors are retried; other errors are not', async () => {

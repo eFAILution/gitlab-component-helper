@@ -8,7 +8,6 @@
     "url": "git+https://github.com/eFAILution/gitlab-component-helper.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/cli.md",
   "keywords": [
     "gitlab",
     "gitlab-ci",

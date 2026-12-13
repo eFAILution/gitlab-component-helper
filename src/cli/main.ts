@@ -9,7 +9,7 @@ import * as path from 'node:path';
 import { CommanderError } from '@commander-js/extra-typings';
 import { CONFIG_DEFAULTS } from '../core/config/defaults';
 import { getRuntime } from '../core/runtime';
-import { installShellcheck } from '../core/shellcheck/install';
+import { DEFAULT_SHELLCHECK_VERSION, installShellcheck } from '../core/shellcheck/install';
 import type { ShellcheckRunSettings } from '../core/shellcheck/lintUnits';
 import type { FindingSeverity } from '../core/validation/findings';
 import { createFixedRepoContext } from '../adapters/node/fixedRepoContext';
@@ -282,6 +282,9 @@ function failed(result: RunResult, failOn: FindingSeverity): boolean {
 export async function check(patterns: string[], opts: CliOptions, checksNamed: boolean, env: NodeJS.ProcessEnv): Promise<number> {
   const tokenVariables = takeTokenVariables(env);
   if (!existsSync(opts.root) || !statSync(opts.root).isDirectory()) throw new UsageError(`--root ${opts.root} is not a directory`);
+  if (opts.installShellcheck && !opts.shellcheckChecksum && opts.shellcheckVersion !== DEFAULT_SHELLCHECK_VERSION) {
+    throw new UsageError(`--shellcheck-version ${opts.shellcheckVersion} needs --shellcheck-checksum; only ${DEFAULT_SHELLCHECK_VERSION} has built-in checksums.`);
+  }
 
   // The CI variables describe the project being checked, not a project an absolute path outside --root points at.
   const root = realpathSync(opts.root);

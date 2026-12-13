@@ -190,6 +190,17 @@ suite('CLI bundle', function () {
     assert.equal(run(['--version']).code, 0);
   });
 
+  test('a ShellCheck version without a built-in checksum needs --shellcheck-checksum', () => {
+    // Not run(): it passes --shellcheck-path, which --shellcheck-version conflicts with.
+    const result = spawnSync(process.execPath, [bundle, '--root', repo, '--shellcheck-version', 'v0.11.0'], {
+      cwd: base,
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HOME: base, XDG_CACHE_HOME: join(base, 'cache') },
+    });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /--shellcheck-version v0\.11\.0 needs --shellcheck-checksum/);
+  });
+
   test('a missing ShellCheck is a usage error when scripts is asked for', () => {
     const { code, stderr } = run(['--shellcheck-path', join(base, 'absent')]);
     assert.equal(code, 2);

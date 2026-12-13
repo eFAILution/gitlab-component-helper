@@ -196,7 +196,7 @@ components:
     notes: Bundled to out/mcp/server.js by esbuild.mcp.js; the build fails on any vscode import
   cli:
     location: src/cli/
-    purpose: gitlab-ci-check, the command-line checker for CI pipelines (docs/cli.md)
+    purpose: gitlab-ci-check, the command-line checker for CI pipelines (packages/cli/README.md)
     files:
       main.ts: Entry point; maps options onto the MCP bootstrap, runs the checks, writes output, sets the exit code
       program.ts: commander program; every env var the CLI reads has an option

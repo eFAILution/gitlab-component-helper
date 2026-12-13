@@ -229,7 +229,7 @@ It also works with other MCP clients, like Claude Code, by running the bundled s
 
 The `gitlab-ci-check` command runs the same checks in CI: component inputs, local includes, component versions, and ShellCheck on job scripts. It fails the job on errors and writes a GitLab Code Quality report for the merge request widget.
 
-The [CLI guide](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/cli.md#run-it-in-gitlab-ci) has a GitLab CI/CD component that runs it with pinned versions and caching. Save it in a component project, then include it:
+The [CLI guide](https://www.npmjs.com/package/gitlab-ci-check) has a GitLab CI/CD component that runs it with pinned versions and caching. Save it in a component project, then include it:
 
 ```yaml
 include:
@@ -238,7 +238,7 @@ include:
       fail-on: warning
 ```
 
-See the [CLI guide](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/cli.md) for tokens, file selection and options.
+See the [CLI guide](https://www.npmjs.com/package/gitlab-ci-check) for tokens, file selection and options.
 
 ## Configuration
 
