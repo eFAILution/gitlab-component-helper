@@ -1,6 +1,7 @@
 /**
- * The MCP dispatcher: handles the initialize handshake, ping, and tools over any {@link Transport}. Tools are plain
+ * The MCP dispatcher: handles the initialize handshake, ping, tools, and prompts over any {@link Transport}. Tools are plain
  * async functions registered with a definition; the server validates their arguments and shapes their results.
+ * Prompts are pure functions from string arguments to messages.
  */
 
 import { Logger } from '../utils/logger';
@@ -19,6 +20,9 @@ import {
   supportsStructuredContent,
   SUPPORTED_PROTOCOL_VERSIONS,
   type CallToolResult,
+  type GetPromptResult,
+  type PromptDefinition,
+  type PromptMessage,
   type ProtocolVersion,
   type ServerInfo,
   type ToolDefinition,
@@ -34,6 +38,15 @@ export const MAX_RESULT_BYTES = 512 * 1024;
 export const DEFAULT_TOOL_TIMEOUT_MS = 60000;
 /** How many tool calls may run at once; more are turned away rather than queued without bound. */
 export const DEFAULT_MAX_CONCURRENT_TOOL_CALLS = 4;
+
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((item) => typeof item === 'string')
+  );
+}
 
 /** A failure the agent should see and can act on, e.g. "file not found under the workspace roots". */
 export class ToolError extends Error {
@@ -54,10 +67,17 @@ export interface Tool {
   run(args: Record<string, unknown>): Promise<ToolOutput>;
 }
 
+export interface Prompt {
+  definition: PromptDefinition;
+  /** Build the messages from the user's arguments. Values are strings; required ones are present. */
+  render(args: Readonly<Record<string, string>>): PromptMessage[];
+}
+
 export interface McpServerOptions {
   info: ServerInfo;
   instructions?: string;
   tools: Tool[];
+  prompts?: Prompt[];
   toolTimeoutMs?: number;
   maxConcurrentToolCalls?: number;
 }
@@ -86,6 +106,7 @@ function toolErrorResult(message: string): CallToolResult {
 
 export class McpServer {
   private readonly tools = new Map<string, Tool>();
+  private readonly prompts = new Map<string, Prompt>();
   private protocolVersion: ProtocolVersion = SUPPORTED_PROTOCOL_VERSIONS[0];
   private toolCallsInFlight = 0;
   private readonly pending = new Set<RequestId>();
@@ -93,6 +114,7 @@ export class McpServer {
 
   constructor(private readonly options: McpServerOptions) {
     options.tools.forEach((tool) => this.tools.set(tool.definition.name, tool));
+    options.prompts?.forEach((prompt) => this.prompts.set(prompt.definition.name, prompt));
   }
 
   /** Serve requests from `transport` until its input closes and every request in flight has been answered. */
@@ -172,6 +194,10 @@ export class McpServer {
         return { tools: [...this.tools.values()].map((tool) => this.describe(tool.definition)) };
       case 'tools/call':
         return this.callTool(params);
+      case 'prompts/list':
+        return this.listPrompts(method);
+      case 'prompts/get':
+        return this.getPrompt(method, params);
       default:
         throw new RpcError(ErrorCode.METHOD_NOT_FOUND, `Method not found: ${method}`);
     }
@@ -181,7 +207,7 @@ export class McpServer {
     this.protocolVersion = negotiateProtocolVersion(params.protocolVersion);
     return {
       protocolVersion: this.protocolVersion,
-      capabilities: { tools: { listChanged: false } },
+      capabilities: { tools: { listChanged: false }, ...(this.prompts.size > 0 ? { prompts: { listChanged: false } } : {}) },
       serverInfo: this.options.info,
       ...(this.options.instructions ? { instructions: this.options.instructions } : {}),
     };
@@ -192,6 +218,41 @@ export class McpServer {
     // `title` and `outputSchema` arrived in 2025-06-18.
     const { name, description, inputSchema, annotations } = definition;
     return { name, description, inputSchema, ...(annotations ? { annotations } : {}) };
+  }
+
+  private requirePrompts(method: string): void {
+    if (this.prompts.size === 0) throw new RpcError(ErrorCode.METHOD_NOT_FOUND, `Method not found: ${method}`);
+  }
+
+  private listPrompts(method: string): { prompts: PromptDefinition[] } {
+    this.requirePrompts(method);
+    const definitions = [...this.prompts.values()].map((prompt) => prompt.definition);
+    if (supportsStructuredContent(this.protocolVersion)) return { prompts: definitions };
+    // `title` on prompts and their arguments arrived in 2025-06-18.
+    return {
+      prompts: definitions.map(({ title: _title, arguments: promptArguments, ...rest }) => ({
+        ...rest,
+        ...(promptArguments ? { arguments: promptArguments.map(({ title: _argumentTitle, ...argument }) => argument) } : {}),
+      })),
+    };
+  }
+
+  private getPrompt(method: string, params: Record<string, unknown>): GetPromptResult {
+    this.requirePrompts(method);
+    const { name, arguments: rawArgs = {} } = params;
+    const prompt = typeof name === 'string' ? this.prompts.get(name) : undefined;
+    if (!prompt) throw new RpcError(ErrorCode.INVALID_PARAMS, `Unknown prompt: ${String(name)}`);
+    if (!isStringRecord(rawArgs)) {
+      throw new RpcError(ErrorCode.INVALID_PARAMS, 'Prompt arguments must be an object of strings');
+    }
+    const declared = prompt.definition.arguments ?? [];
+    const missing = declared.find((argument) => argument.required && !rawArgs[argument.name]);
+    if (missing) throw new RpcError(ErrorCode.INVALID_PARAMS, `Missing required argument: ${missing.name}`);
+    const args = Object.fromEntries(
+      declared.filter((argument) => typeof rawArgs[argument.name] === 'string').map((argument) => [argument.name, rawArgs[argument.name]])
+    );
+    const { description } = prompt.definition;
+    return { ...(description ? { description } : {}), messages: prompt.render(args) };
   }
 
   private async callTool(params: Record<string, unknown>): Promise<CallToolResult> {

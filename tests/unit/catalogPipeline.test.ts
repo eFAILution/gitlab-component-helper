@@ -36,15 +36,25 @@ function makeTemplateItem(relativePath: string): GitLabTreeItem {
 // ---------------------------------------------------------------------------
 // Minimal CatalogHttpClient mock — resolves requests against a URL map
 // (exact match first, then longest matching prefix). A `null` value 404s.
+// Like GitLab, a single request for a list returns only its first page of 20.
 // ---------------------------------------------------------------------------
+const GITLAB_DEFAULT_PER_PAGE = 20;
+
 class MockHttpClient implements CatalogHttpClient {
-  readonly requests: Array<{ type: 'json' | 'text'; url: string }> = [];
+  readonly requests: Array<{ type: 'json' | 'pages' | 'text'; url: string }> = [];
 
   constructor(private readonly urlMap: Record<string, unknown>) {}
 
   async fetchJson<T = unknown>(url: string): Promise<T> {
     this.requests.push({ type: 'json', url });
-    return this.resolve(url) as T;
+    const response = this.resolve(url);
+    return (Array.isArray(response) ? response.slice(0, GITLAB_DEFAULT_PER_PAGE) : response) as T;
+  }
+
+  async fetchAllPages<T = unknown>(url: string): Promise<T[]> {
+    this.requests.push({ type: 'pages', url });
+    const response = this.resolve(url);
+    return (Array.isArray(response) ? response : []) as T[];
   }
 
   async fetchText(url: string): Promise<string> {
@@ -323,6 +333,36 @@ suite('catalog pipeline — ref handling', () => {
 
     assert.strictEqual(components.length, 1);
     assert.strictEqual(components[0].latest_version, ref);
+  });
+});
+
+suite('catalog pipeline — paginated tree', () => {
+  test('components past the first page of the templates/ listing are found', async () => {
+    const names = Array.from({ length: GITLAB_DEFAULT_PER_PAGE + 2 }, (_, i) => `component-${String(i).padStart(2, '0')}`);
+    const urlMap: Record<string, unknown> = {
+      [treeUrl('templates')]: names.map((name) => makeTreeItem(name, 'tree', 'templates')),
+    };
+    for (const name of names) {
+      urlMap[treeUrl(`templates/${name}`)] = [makeTemplateItem(`${name}/template.yml`)];
+      urlMap[rawUrl(`templates/${name}/template.yml`)] = TEMPLATE_LINT;
+    }
+
+    const components = await runPipeline(new MockHttpClient(urlMap));
+
+    assert.deepStrictEqual(components.map((c) => c.name).sort(), names);
+  });
+
+  test('templates past the first page of a subdirectory listing are found', async () => {
+    const files = Array.from({ length: GITLAB_DEFAULT_PER_PAGE }, (_, i) => makeTreeItem(`notes-${i}.md`, 'blob', 'templates/deploy'));
+    const http = new MockHttpClient({
+      [treeUrl('templates')]: [makeTreeItem('deploy', 'tree', 'templates')],
+      [treeUrl('templates/deploy')]: [...files, makeTemplateItem('deploy/template.yml')],
+      [rawUrl('templates/deploy/template.yml')]: TEMPLATE_DEPLOY,
+    });
+
+    const components = await runPipeline(http);
+
+    assert.deepStrictEqual(components.map((c) => c.name), ['deploy']);
   });
 });
 

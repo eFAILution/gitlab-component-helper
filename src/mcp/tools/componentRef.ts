@@ -17,6 +17,14 @@ export interface ComponentRef {
   version: string;
 }
 
+/** The version asked for, from `version` or an `@version` suffix of `component`. Empty when neither has text. */
+export function requestedVersion(component: string, version?: string): string {
+  const explicit = version?.trim();
+  if (explicit) return explicit;
+  const at = component.indexOf('@');
+  return at === -1 ? '' : component.slice(at + 1).trim();
+}
+
 /**
  * @param component `host/group/project/name[@version]`, with or without `https://`.
  * @param version   Overrides any `@version` in `component`.

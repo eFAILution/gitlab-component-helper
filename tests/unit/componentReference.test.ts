@@ -46,6 +46,13 @@ suite('referenceToUrl', () => {
     assert.strictEqual(url.hostname, 'gitlab.com');
     assert.strictEqual(url.pathname, '/g/p/c@1.0.0');
   });
+
+  test('keeps a single scheme when the value already has one', () => {
+    for (const written of ['https://gitlab.com/g/p/c@1.0.0', 'http://gitlab.com/g/p/c@1.0.0', 'HTTPS://gitlab.com/g/p/c@1.0.0']) {
+      const url = new URL(referenceToUrl(written));
+      assert.strictEqual(url.href, 'https://gitlab.com/g/p/c@1.0.0', written);
+    }
+  });
 });
 
 suite('matchComponentValue', () => {

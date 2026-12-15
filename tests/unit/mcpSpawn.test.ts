@@ -38,7 +38,7 @@ suite('MCP server bundle', function () {
 
     assert.equal((init.result as Record<string, unknown>).protocolVersion, '2025-06-18');
     const names = ((list.result as { tools: Array<{ name: string }> }).tools).map((tool) => tool.name);
-    assert.deepStrictEqual(names, ['validate_ci_file', 'get_component_spec', 'check_component_versions', 'list_component_usages', 'list_component_versions']);
+    assert.deepStrictEqual(names, ['validate_ci_file', 'get_component_spec', 'check_component_versions', 'list_component_usages', 'list_component_versions', 'search_components', 'draft_component_include']);
     assert.deepStrictEqual(ping.result, {});
     assert.equal(await server.stop(), 0);
     assert.equal(stdoutNoise, '');
@@ -71,6 +71,18 @@ suite('MCP server bundle', function () {
       'local-include-not-found',
     ]);
     assert.equal(result.structuredContent.summary.filesChecked, 1);
+    assert.equal(await server.stop(), 0);
+  });
+
+  test('advertises the setup_ci prompt, and the search and draft tools in its instructions', async () => {
+    const server = startServer(bundle, ['--cache-dir', join(dir, 'cache')]);
+    const init = await server.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+    const prompts = await server.request('prompts/list');
+
+    const instructions = String((init.result as Record<string, unknown>).instructions);
+    assert.match(instructions, /search_components/);
+    assert.match(instructions, /draft_component_include/);
+    assert.deepStrictEqual(((prompts.result as { prompts: Array<{ name: string }> }).prompts).map((prompt) => prompt.name), ['setup_ci']);
     assert.equal(await server.stop(), 0);
   });
 

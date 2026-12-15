@@ -6,6 +6,7 @@ import { Writable } from 'node:stream';
 import { Logger } from '../utils/logger';
 import { McpServer } from './server';
 import { createStreamTransport } from './transport/stdio';
+import { createPrompts } from './prompts';
 import { createTools, SERVER_INSTRUCTIONS } from './tools';
 import { createComponentServices } from './services';
 import { bootstrap } from './bootstrap';
@@ -57,6 +58,7 @@ async function main(): Promise<void> {
   const server = new McpServer({
     info: { name: SERVER_NAME, title: SERVER_TITLE, version: typeof GCH_VERSION === 'string' ? GCH_VERSION : '0.0.0-dev' },
     instructions: SERVER_INSTRUCTIONS,
+    prompts: createPrompts(),
     tools: createTools({ ...context, services: createComponentServices(context.isHostAllowed, context.specCache) }),
   });
   await server.connect(createStreamTransport(process.stdin, protocolOut));

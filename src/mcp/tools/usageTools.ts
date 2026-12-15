@@ -23,7 +23,7 @@ function parseIncludes(text: string): IncludeEntry[] {
   return raw.filter(isIncludeEntry);
 }
 
-async function usagesOf(context: ToolContext, file: string): Promise<Array<Record<string, unknown>> | null> {
+export async function usagesOf(context: ToolContext, file: string): Promise<Array<Record<string, unknown>> | null> {
   const text = await context.workspace.readText(file);
   if (text === null) return null;
   const includes = parseIncludes(text);

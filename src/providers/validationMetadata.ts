@@ -24,6 +24,7 @@ export type {
   UnknownInputMetadata,
   MissingRequiredInputMetadata,
   OutdatedComponentVersionMetadata,
+  ComponentUrlSchemeMetadata,
   DiagnosticMetadata,
 } from '../core/validation/metadata';
 

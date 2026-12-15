@@ -20,15 +20,20 @@ import {
 import { CONFIG_DEFAULTS } from '../../core/config/defaults';
 import { getRuntime } from '../../core/runtime';
 import { Emitter, type Disposable } from '../../core/emitter';
+import { createCoalescedWriter } from '../../utils/coalescedWriter';
 
 // Bump when the on-disk CachedComponent shape changes. Mismatched caches are discarded on load so the new fields can be
 // populated by re-fetching.
 export const CURRENT_CACHE_VERSION = '1.4.0';
 
+/** Cache writes inside this window share one write to storage. */
+export const PERSIST_DEBOUNCE_MS = 2000;
+
 export interface ComponentCacheManagerOptions {
   /**
-   * Refetch every configured source at startup when the stored cache is empty or expired. Defaults to `true` (the
-   * extension); a host that wants no network traffic until something asks for components passes `false`.
+   * Refetch every configured source when the stored cache is empty or expired, once {@link ComponentCacheManager.ensureInitialized}
+   * runs. Defaults to `true` (the extension); a host that wants no network traffic until something asks for
+   * components passes `false`.
    */
   eagerRefresh?: boolean;
 }
@@ -52,6 +57,12 @@ export class ComponentCacheManager implements Disposable {
   private refreshInProgress = false;
   private sourceErrors: Map<string, string> = new Map();
   private readonly eagerRefresh: boolean;
+  private loadPromise: Promise<void> | undefined;
+  private initializePromise: Promise<void> | undefined;
+  private readonly persistWriter = createCoalescedWriter(async () => {
+    await this.ensureLoaded();
+    await this.saveCacheToDisk();
+  }, PERSIST_DEBOUNCE_MS);
 
   // Fires whenever the in-memory component list is populated or changes. Consumers that render from the cache (e.g. the
   // document link provider) subscribe so they can re-request once the cache is ready — VS Code caches a provider's
@@ -78,17 +89,32 @@ export class ComponentCacheManager implements Disposable {
     // Log cache location info
     const cacheInfo = this.getCacheInfo();
     this.logger.debug(`[ComponentCache] Cache location: ${cacheInfo.location}`, 'ComponentCache');
+  }
 
-    // Load cache from disk first, then check if refresh is needed
-    this.initializeCache().catch(error => {
-      this.logger.debug(
-        `[ComponentCache] Error during initial cache check: ${error}`,
-        'ComponentCache'
-      );
+  /**
+   * Load the stored cache and, when it is empty or expired and `eagerRefresh` is on, refetch the sources. The first
+   * call starts the work and every later call shares it, so it is cheap to call from every entry point.
+   */
+  public ensureInitialized(): Promise<void> {
+    this.initializePromise ??= this.initializeCache().catch(error => {
+      this.logger.debug(`[ComponentCache] Error during initial cache check: ${error}`, 'ComponentCache');
     });
+    return this.initializePromise;
+  }
+
+  /** Read the stored cache once. Reads that need the stored entries wait on this and never on a network refresh. */
+  public ensureLoaded(): Promise<void> {
+    this.loadPromise ??= this.loadCacheFromDisk();
+    return this.loadPromise;
+  }
+
+  /** Write any pending cache update to storage now. Call on shutdown. */
+  public flush(): Promise<void> {
+    return this.persistWriter.flush();
   }
 
   public dispose(): void {
+    void this.flush();
     this._onDidChangeComponents.dispose();
   }
 
@@ -96,6 +122,8 @@ export class ComponentCacheManager implements Disposable {
    * Get cached components, refreshing if expired
    */
   public async getComponents(): Promise<CachedComponent[]> {
+    void this.ensureInitialized();
+    await this.ensureLoaded();
     const cacheTime = getRuntime().config.get<number>('cacheTime', CONFIG_DEFAULTS.cacheTime) * 1000;
 
     // Check if cache needs refresh
@@ -181,13 +209,12 @@ export class ComponentCacheManager implements Disposable {
 
   /**
    * Persist the current in-memory component list to disk. Use after mutating a cached entry on a read path (e.g. the
-   * hover provider recording a branch's `refType`/`cachedAt`/`resolvedSha`) so the update survives the session. No-op
-   * Fire-and-forget — failure only costs a re-fetch, never correctness.
+   * hover provider recording a branch's `refType`/`cachedAt`/`resolvedSha`) so the update survives the session. Writes
+   * are coalesced to one per {@link PERSIST_DEBOUNCE_MS} and flushed on shutdown. A failed save only costs a re-fetch,
+   * never correctness.
    */
   public persistComponentState(): void {
-    this.saveCacheToDisk().catch(error => {
-      this.logger.debug(`[ComponentCache] Failed to persist component state: ${error}`, 'ComponentCache');
-    });
+    this.persistWriter.schedule();
   }
 
   // Coalesce a burst of mutations (e.g. a refresh adding many components, or a validation pass re-adding several) into a
@@ -215,6 +242,7 @@ export class ComponentCacheManager implements Disposable {
    * Refresh all components from configured sources
    */
   public async refreshComponents(): Promise<void> {
+    await this.ensureLoaded();
     return this.performanceMonitor.track(
       'refreshComponents',
       async () => {
@@ -325,7 +353,7 @@ export class ComponentCacheManager implements Disposable {
       this.lastRefreshTime = Date.now();
 
       // Save cache to disk after successful refresh
-      await this.saveCacheToDisk();
+      this.persistComponentState();
 
       this.logger.info(
         `[ComponentCache] Cache updated with ${this.components.length} total components`,
@@ -368,7 +396,7 @@ export class ComponentCacheManager implements Disposable {
       }
 
       // Save updated cache to disk
-      await this.saveCacheToDisk();
+      this.persistComponentState();
 
       this.notifyComponentsChanged();
     } catch (error) {
@@ -423,6 +451,7 @@ export class ComponentCacheManager implements Disposable {
    */
   public async fetchComponentVersions(component: VersionLookupComponent, options: VersionFetchOptions = {}): Promise<string[]> {
     try {
+      await this.ensureLoaded();
       const sortedVersions = await this.versionCache.fetchComponentVersions(component, options);
 
       // Update the component in cache with available versions
@@ -436,7 +465,7 @@ export class ComponentCacheManager implements Disposable {
       if (cachedComponent) {
         cachedComponent.availableVersions = sortedVersions;
         // Save cache after updating versions
-        await this.saveCacheToDisk();
+        this.persistComponentState();
       }
 
       return sortedVersions;
@@ -459,6 +488,7 @@ export class ComponentCacheManager implements Disposable {
     gitlabInstance: string,
     version: string
   ): Promise<CachedComponent | null> {
+    await this.ensureLoaded();
     // Check if this version is already cached
     const existingComponent = this.components.find(
       c =>
@@ -575,6 +605,8 @@ export class ComponentCacheManager implements Disposable {
         'ComponentCache'
       );
     }
+    // Entries added before the load finished (a dynamic fetch can beat it) must survive it.
+    const earlyComponents = this.components;
     try {
       const cacheData = await getRuntime().storage.get<PersistentCacheData>(CACHE_KEY_COMPONENTS);
 
@@ -585,14 +617,14 @@ export class ComponentCacheManager implements Disposable {
             `discarding existing cache so it can be repopulated with the new schema`,
           'ComponentCache'
         );
-        this.components = [];
+        this.components = earlyComponents;
         this.lastRefreshTime = 0;
         this.versionCache.clearCache();
         return;
       }
 
       if (cacheData && cacheData.components && Array.isArray(cacheData.components)) {
-        this.components = cacheData.components;
+        this.components = mergeComponents(cacheData.components, earlyComponents);
         this.lastRefreshTime = cacheData.lastRefreshTime || 0;
 
         // Restore version cache
@@ -627,8 +659,8 @@ export class ComponentCacheManager implements Disposable {
         `[ComponentCache] Error loading cache from global state: ${error}`,
         'ComponentCache'
       );
-      // Reset to empty cache on error
-      this.components = [];
+      // Reset to the early entries (usually none) on error
+      this.components = earlyComponents;
       this.lastRefreshTime = 0;
       this.versionCache.clearCache();
     }
@@ -708,6 +740,10 @@ export class ComponentCacheManager implements Disposable {
   public async resetCache(): Promise<void> {
     this.logger.info('[ComponentCache] Resetting cache - clearing all cached data');
 
+    await this.ensureLoaded();
+    // A pending write would put the old list back after the reset.
+    this.persistWriter.cancel();
+
     // Clear in-memory caches
     this.components = [];
     this.versionCache.clearCache();
@@ -719,6 +755,7 @@ export class ComponentCacheManager implements Disposable {
     // Clear persistent storage
     try {
       const { storage } = getRuntime();
+      await storage.update(CACHE_KEY_COMPONENTS, undefined);
       await storage.update(CACHE_KEY_CACHED_COMPONENTS, undefined);
       await storage.update(CACHE_KEY_CACHE_TIMESTAMP, undefined);
       this.logger.debug('[ComponentCache] Cleared persistent cache storage', 'ComponentCache');
@@ -779,6 +816,16 @@ export class ComponentCacheManager implements Disposable {
 
 }
 
+const sameComponentKey = (a: CachedComponent, b: CachedComponent): boolean =>
+  a.name === b.name && a.sourcePath === b.sourcePath && a.gitlabInstance === b.gitlabInstance && a.version === b.version;
+
+/** The stored list with the in-memory entries laid over it: a match is replaced, anything new is added. */
+function mergeComponents(stored: CachedComponent[], inMemory: CachedComponent[]): CachedComponent[] {
+  const fresh = inMemory.filter(component => !stored.some(other => sameComponentKey(other, component)));
+  const replaced = stored.map(component => inMemory.find(other => sameComponentKey(other, component)) ?? component);
+  return [...replaced, ...fresh];
+}
+
 // Singleton instance
 let cacheManager: ComponentCacheManager | null = null;
 
@@ -790,4 +837,9 @@ export function getComponentCacheManager(options?: ComponentCacheManagerOptions)
     cacheManager = new ComponentCacheManager(options);
   }
   return cacheManager;
+}
+
+/** Write any pending cache update now. Call from `deactivate()`. Does nothing when no manager was ever created. */
+export function flushComponentCache(): Promise<void> {
+  return cacheManager?.flush() ?? Promise.resolve();
 }

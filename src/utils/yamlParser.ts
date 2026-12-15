@@ -55,6 +55,17 @@ export const GITLAB_CI_SCHEMA = yaml.CORE_SCHEMA.withTags(
   anyLocalMappingTag
 );
 
+/**
+ * {@link GITLAB_CI_SCHEMA} on the failsafe schema: every scalar loads as the text it was written as (`0755`, `1.0` and
+ * `false` stay strings), for values GitLab reads as text.
+ */
+export const GITLAB_CI_LITERAL_SCHEMA = yaml.FAILSAFE_SCHEMA.withTags(
+  yaml.mergeTag,
+  anyLocalScalarTag,
+  anyLocalSequenceTag,
+  anyLocalMappingTag
+);
+
 /** Type-guard: a parsed YAML value is a non-null object (i.e. a mapping). Use to narrow `unknown` results. */
 export function isYamlNode(value: unknown): value is YamlNode {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

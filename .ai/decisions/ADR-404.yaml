@@ -1,0 +1,43 @@
+# Decision record for issue #404. How to fill it in: AGENTS.md, "Issues, branches, and records".
+version: '2.0'
+decisions:
+  ADR-404:
+    title: "Lazy activation work and a split webview bundle"
+    date: '2026-11-29'
+    status: accepted
+    context: |-
+      Issue #404. The extension activates on onLanguage:yaml, so it wakes for every YAML file in any workspace.
+      activate() built the cache manager straight away, and that fetched every configured source when the cache
+      was empty or expired, even in repos with no GitLab CI file. The production bundle was 416 kB minified, and
+      39% of it was two YAML parsers. The yaml package was only used to insert a component from the panels, and
+      the Preact webview code was only used once a panel opened. The whole component list was also written to
+      globalState after every refresh and after each version lookup.
+    decision: |-
+      Keep the activation events. Defer cache loading and any network work until the first document that
+      passes isGitLabCIFile, or until a command that needs components runs. Build the webview panels (browser,
+      details, insertion, Preact rendering and the yaml package) as a second esbuild entry, out/panels.js, that
+      extension.ts requires on first use. Coalesce cache writes to globalState with a short debounce and flush
+      them on deactivate.
+    rationale:
+      - "Activation events decide when code loads, not what it does. Moving the work behind a CI-file check keeps completion and hover working in every file type we support today."
+      - Measured bundle evaluation is about 20 ms, so the split is for memory and hygiene more than speed. It is cheap because the panel code already sits behind a few entry points.
+      - A plain second CommonJS entry avoids esbuild code splitting, which needs ESM output that VS Code extensions do not load.
+    alternatives_considered:
+      - name: Narrow activation to workspaceContains globs only
+        rejected_because: Breaks hover and completion for CI files opened outside a workspace, and for files under custom paths.
+      - name: esbuild code splitting
+        rejected_because: Requires ESM output format.
+      - name: Drop js-yaml and use only the yaml package
+        rejected_because: Touches every parser call site and the GITLAB_CI_SCHEMA work; worth its own issue.
+    consequences:
+      positive:
+        - No GitLab API calls or globalState writes in repos that have no GitLab CI files.
+        - About 168 kB less code loaded at activation, estimated from the esbuild metafile.
+        - Fewer globalState writes when many versions are looked up in a row.
+      negative:
+        - Two bundles to keep in sync, and panel imports must stay behind the lazy loader.
+        - The first panel open pays the load cost of out/panels.js.
+    references:
+      - esbuild.js
+      - src/extension.ts
+      - src/services/cache/componentCacheManager.ts

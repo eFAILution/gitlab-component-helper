@@ -34,9 +34,12 @@ node_modules
 # User Configs
 .vscode/*
 !.vscode/launch.json
+!.vscode/extensions.json
 .vscode-test
 out
 out-test
+packages/cli/dist
+packages/mcp/dist
 junit.xml
 
 # Other

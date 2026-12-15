@@ -49,7 +49,7 @@ export function gitlabFailure(error: unknown, ref: Pick<ComponentRef, 'gitlabIns
   if (isAuthError(error)) {
     return new GitLabAuthToolError(
       `GitLab at ${ref.gitlabInstance} refused the request for ${ref.url} (missing, invalid, or expired token). ` +
-        'Add a token for this instance with the "GitLab CI: Add Component Project/Group" command in VS Code, or set GCH_TOKEN_<HOST>.'
+        'Add a token for this instance with the "GitLab Components: Add Component Project/Group" command in VS Code, or set GCH_TOKEN_<HOST>.'
     );
   }
   const failure = classifyFetchFailure(error);

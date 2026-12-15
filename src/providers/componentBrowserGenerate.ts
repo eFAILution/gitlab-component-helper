@@ -12,7 +12,7 @@ import { containsGitLabVariables } from '../utils/gitlabVariables';
  * arbitrary JSON-encodable objects, not just `ParameterDefault`) and looser on requiredness so tests
  * can build partial fixtures. Description is intentionally absent — the generator never reads it.
  */
-interface GeneratableParameter {
+export interface GeneratableParameter {
   name: string;
   type?: string;
   required?: boolean;
@@ -25,7 +25,7 @@ interface GeneratableParameter {
  * interchangeably (a cached catalog component, or one freshly detected from the editor) — this shape
  * captures only the fields the generator actually consumes.
  */
-interface GeneratableComponent {
+export interface GeneratableComponent {
   name: string;
   version?: string;
   sourcePath?: string;
@@ -66,6 +66,9 @@ type ExistingComponent = { inputs?: Record<string, unknown> };
  *                          selected inputs that weren't already set.
  * @param serverFqdn        GitLab host of the target file's repository (from its git remote), or `undefined` when the
  *                          file isn't in a GitLab repository.
+ * @param inputValues       Raw text the user typed for an input, by name. A selected input with an entry here is
+ *                          written from it (see {@link formatInputValue}) instead of from its default or the existing
+ *                          value. Names are publisher-controlled, hence a `Map`.
  * @returns                 YAML snippet ready to splice into a `.gitlab-ci.yml` `include:` list.
  */
 export function generateComponentText(
@@ -74,6 +77,7 @@ export function generateComponentText(
   selectedInputs: string[] = [],
   existingComponent: ExistingComponent | null = null,
   serverFqdn?: string,
+  inputValues: ReadonlyMap<string, string> = new Map(),
 ): string {
   const gitlabInstance = component.gitlabInstance || 'gitlab.com';
 
@@ -140,6 +144,12 @@ export function generateComponentText(
     }
   }
 
+  for (const [inputName, rawValue] of inputValues) {
+    if (finalInputs.has(inputName)) {
+      finalInputs.set(inputName, formatInputValue(rawValue, component.parameters?.find(p => p.name === inputName)));
+    }
+  }
+
   for (const [inputName, inputValue] of finalInputs) {
     const param = component.parameters?.find(p => p.name === inputName);
     const comment = param?.required ? ' # required' : ' # optional';
@@ -147,6 +157,64 @@ export function generateComponentText(
   }
 
   return insertion;
+}
+
+/** The input's type, falling back to what its default is when the spec names none. */
+function effectiveType(param: GeneratableParameter | undefined): string {
+  if (param?.type) {
+    return param.type;
+  }
+  const declared = param?.default;
+  if (typeof declared === 'boolean' || typeof declared === 'number') {
+    return typeof declared;
+  }
+  return Array.isArray(declared) ? 'array' : 'string';
+}
+
+/**
+ * The text an input's value field starts with: its declared default, unquoted, or empty when it has none.
+ *
+ * @param param The input.
+ * @returns     The default as a user would type it, which {@link formatInputValue} turns back into YAML.
+ */
+export function displayDefault(param: GeneratableParameter): string {
+  const declared = param.default;
+  if (declared === undefined || declared === null) {
+    return '';
+  }
+  return typeof declared === 'string' ? declared : typeof declared === 'object' ? JSON.stringify(declared) : String(declared);
+}
+
+/**
+ * Turn the text typed into an input's value field into the YAML scalar written after `name:`.
+ *
+ * An empty field falls back to the same default or placeholder an untouched input gets. Text that does not fit the
+ * input's declared type (`abc` for a number) is written as a quoted string rather than dropped.
+ *
+ * @param raw   The field's text.
+ * @param param The input's spec, when known.
+ * @returns     A YAML value: a double-quoted string, a bare number or boolean, or compact JSON for an array.
+ */
+export function formatInputValue(raw: string, param?: GeneratableParameter): string {
+  const text = raw.trim();
+  if (text === '') {
+    return formatDefaultForInsertion(param ?? { name: '' });
+  }
+  const type = effectiveType(param);
+  if (type === 'boolean' && /^(true|false)$/i.test(text)) {
+    return text.toLowerCase();
+  }
+  if (type === 'number' && /^-?\d+(\.\d+)?$/.test(text)) {
+    return text;
+  }
+  if (type === 'array' && text.startsWith('[')) {
+    try {
+      return JSON.stringify(JSON.parse(text));
+    } catch {
+      // Not valid JSON: fall through and keep what was typed, quoted.
+    }
+  }
+  return JSON.stringify(raw);
 }
 
 /**

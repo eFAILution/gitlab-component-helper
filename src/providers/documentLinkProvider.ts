@@ -92,7 +92,8 @@ export class ComponentDocumentLinkProvider implements vscode.DocumentLinkProvide
       const range = new vscode.Range(lineIndex, startCol, lineIndex, endCol);
       const link = new vscode.DocumentLink(range, vscode.Uri.parse(target));
       const refLabel = parsed.version && parsed.version !== 'main' ? parsed.version : 'main';
-      link.tooltip = `Open ${parsed.name} template at ${refLabel} on ${parsed.gitlabInstance}/${parsed.path}`;
+      // Short: VS Code shows the full URL next to the tooltip already.
+      link.tooltip = `Open ${parsed.name}@${refLabel} on GitLab`;
       links.push(link);
     }
 

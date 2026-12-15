@@ -27,8 +27,8 @@ suite('checkComponentVersions', () => {
 
     assert.deepStrictEqual(await checkComponentVersions(input), [{
       code: 'outdated-component-version',
-      severity: 'warning',
-      message: "A newer version of 'deploy' is available: 1.2.0 (current: 1.0.0).",
+      severity: 'information',
+      message: '1.2.0 is available (pinned: 1.0.0).',
       file: FILE,
       range,
       metadata: {
@@ -42,10 +42,10 @@ suite('checkComponentVersions', () => {
   });
 
   test('uses the versionCheck.severity setting', async () => {
-    installFakeRuntime({ 'versionCheck.severity': 'information' });
+    installFakeRuntime({ 'versionCheck.severity': 'warning' });
 
     const [finding] = (await checkComponentVersions(input)) ?? [];
-    assert.equal(finding.severity, 'information');
+    assert.equal(finding.severity, 'warning');
   });
 
   test('returns undefined when versionCheck.enabled is off', async () => {

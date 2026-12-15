@@ -10,8 +10,7 @@
   },
   "include": [
     "src/**/*",
-    "tests/unit/**/*.ts",
-    "scripts/ci/**/*.ts"
+    "tests/unit/**/*.ts"
   ],
   "exclude": [
     "node_modules",

@@ -1,0 +1,30 @@
+{
+  "name": "gitlab-component-helper",
+  "version": "0.23.15",
+  "description": "MCP server that gives AI coding assistants GitLab CI/CD component search, specs, version checks and CI file validation.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/eFAILution/gitlab-component-helper.git",
+    "directory": "packages/mcp"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "gitlab",
+    "gitlab-ci",
+    "ci-components",
+    "ci"
+  ],
+  "bin": {
+    "gitlab-component-helper": "dist/server.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

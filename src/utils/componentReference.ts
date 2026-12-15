@@ -39,9 +39,15 @@ export function buildComponentReference(
   return version ? `${base}@${version}` : base;
 }
 
-/** Turn a written `host/path` component reference (no variables) into an `https://` URL `new URL()` can parse. */
+/** An `http://` or `https://` written at the start of a `component:` value, which GitLab rejects. */
+export const COMPONENT_SCHEME_REGEX = /^https?:\/\//i;
+
+/**
+ * Turn a written `host/path` component reference (no variables) into an `https://` URL `new URL()` can parse. A
+ * scheme already written in the value is dropped first, so `https://host/...` doesn't become `https://https://host/...`.
+ */
 export function referenceToUrl(reference: string): string {
-  return `https://${reference}`;
+  return `https://${reference.replace(COMPONENT_SCHEME_REGEX, '')}`;
 }
 
 /**

@@ -24,7 +24,7 @@ export function unknownInputRange(
   providedInput: string,
   dedupScope: string
 ): { range: FindingRange } | null {
-  const line = findLineForInput(pass.input.text, pass.includes, includeIndex, providedInput);
+  const line = findLineForInput(pass.documentLines, pass.includes, includeIndex, providedInput);
 
   // Create a unique key to prevent duplicate diagnostics for the same input
   const key = `unknown-input-${line}-${providedInput}-${dedupScope}`;
@@ -66,7 +66,7 @@ export async function validateLocalInclude(
 
   const outcome = await input.resolveLocalInclude(localPath);
   if (outcome.kind === 'unreadable') {
-    const line = findLineForComponent(input.text, includes, includeIndex);
+    const line = findLineForComponent(documentLines, includes, includeIndex);
     findings.push({
       code: 'local-include-not-found',
       severity: 'warning',
@@ -119,7 +119,7 @@ export async function validateLocalInclude(
 
   for (const componentInput of componentInputs) {
     if (componentInput.required && !Object.prototype.hasOwnProperty.call(providedInputs, componentInput.name)) {
-      const line = findLineForComponent(input.text, includes, includeIndex);
+      const line = findLineForComponent(documentLines, includes, includeIndex);
       findings.push({
         code: 'missing-required-input',
         severity: 'error',

@@ -9,6 +9,7 @@ import type { Finding } from '../../core/validation/findings';
 import { fetchFailureHint } from '../../errors';
 import { collectCiFiles, MAX_CI_FILES } from './ciFiles';
 import type { ToolContext } from './context';
+import { groupFetchFailures } from './fetchFailures';
 import { toOutputFinding } from './findingOutput';
 import { cleanName, cleanPath } from './sanitize';
 import { CHECKS, createValidationRunner, type Check, type RunnerOptions, type ValidationRunner } from './validation';
@@ -73,29 +74,6 @@ function withFetchFailure(output: Record<string, unknown>, finding: Finding, run
     ...(failure.statusCode ? { statusCode: failure.statusCode } : {}),
     hint: fetchFailureHint(failure, cleanName(host)),
   };
-}
-
-/** One entry per host and cause, so a single TLS or VPN problem reads as one blocker, not one per component. */
-function groupFetchFailures(runner: ValidationRunner): Array<Record<string, unknown> & { host: string; requests: number; hint: string }> {
-  const groups = new Map<string, { host: string; reason: string; errorCode?: string; statusCode?: number; requests: number; hint: string }>();
-  for (const { host, failure } of runner.fetchFailures().values()) {
-    const key = `${host}\0${failure.kind}\0${failure.code ?? ''}\0${failure.statusCode ?? ''}`;
-    const group = groups.get(key);
-    if (group) {
-      group.requests++;
-      continue;
-    }
-    const cleanHost = cleanName(host);
-    groups.set(key, {
-      host: cleanHost,
-      reason: failure.kind,
-      ...(failure.code ? { errorCode: failure.code } : {}),
-      ...(failure.statusCode ? { statusCode: failure.statusCode } : {}),
-      requests: 1,
-      hint: fetchFailureHint(failure, cleanHost),
-    });
-  }
-  return [...groups.values()];
 }
 
 async function runChecks(

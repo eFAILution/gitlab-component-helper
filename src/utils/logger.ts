@@ -79,6 +79,9 @@ export class Logger {
       log.show?.(true);
     }
 
+    // At the default level nothing else would be logged, so skip the line and leave the output channel uncreated.
+    if (this.currentLevel > LogLevel.WARN) return;
+
     const levelName = LogLevel[this.currentLevel];
     const devMode = this.isDevelopmentMode ? ' [DEV MODE]' : '';
     const msg = `[Logger] Log level updated to: ${levelString} (normalized: ${normalizedLevel}, actual: ${levelName}, numeric: ${this.currentLevel})${devMode}`;
@@ -109,6 +112,13 @@ export class Logger {
   debug(message: string, component: string = 'ComponentService'): void {
     if (this.shouldLog(LogLevel.DEBUG)) {
       this.write('DEBUG', component, message);
+    }
+  }
+
+  /** Like {@link debug}, but builds the message only when debug logging is on. Use it when the message is costly to build. */
+  debugLazy(buildMessage: () => string, component: string = 'ComponentService'): void {
+    if (this.shouldLog(LogLevel.DEBUG)) {
+      this.write('DEBUG', component, buildMessage());
     }
   }
 

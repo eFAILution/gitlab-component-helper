@@ -53,32 +53,48 @@ suite('handlerArg', () => {
   });
 });
 
-suite('Component Browser client script', () => {
-  const client = fs.readFileSync(
-    path.resolve(__dirname, '..', '..', 'src', 'webview', 'client', 'componentBrowser.ts'),
-    'utf8',
-  );
+suite('Component Browser client code', () => {
+  /** The client entry plus every module of the webview UI it bundles. */
+  const files = ['client', 'ui']
+    .flatMap(dir => listSources(path.resolve(__dirname, '..', '..', 'src', 'webview', dir)));
 
   test('builds markup only through the escaping renderer', () => {
-    // Every other assignment of HTML here interpolated a version or name. The markdown renderer escapes first.
-    const assignments = client.match(/\.(innerHTML|outerHTML)\s*=.*$/gm) ?? [];
-    const unsafe = assignments.filter(line => !/=\s*renderInlineMarkdown\(/.test(line));
-    assert.deepEqual(unsafe, []);
-    assert.doesNotMatch(client, /insertAdjacentHTML/);
+    // The only raw-HTML sink is the Markdown component, which escapes before formatting; anything else would interpolate
+    // a version or name into markup.
+    for (const file of files) {
+      const code = fs.readFileSync(file, 'utf8');
+      assert.doesNotMatch(code, /\.(innerHTML|outerHTML)\s*=/, file);
+      assert.doesNotMatch(code, /insertAdjacentHTML/, file);
+      for (const line of code.match(/dangerouslySetInnerHTML=.*$/gm) ?? []) {
+        assert.match(line, /renderInlineMarkdown\(/, `${file}: ${line}`);
+      }
+    }
   });
 
   test('never writes handler source text', () => {
     // `setAttribute('onclick', `…${version}…`)` puts the version inside JavaScript, which a quote breaks out of.
-    assert.doesNotMatch(client, /setAttribute\(\s*['"`]on[a-z]+/);
+    for (const file of files) {
+      assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /setAttribute\(\s*['"`]on[a-z]+/, file);
+    }
   });
 
-  test('keys publisher-controlled names only into Maps', () => {
-    // `__proto__` is a legal file name and git tag. On a plain object, `data[name][version] = …` with either set to it
-    // writes through to Object.prototype; a Map has no such keys, so the class of bug is gone rather than filtered.
-    assert.match(client, /const versionStore = readVersionData\(\)/);
-    assert.match(client, /function readVersionData\(\): Map<string, Map<string, VersionEntry>>/);
-    assert.doesNotMatch(client, /componentVersionData/, 'the old object-keyed store must not come back');
-    const code = client.split('\n').filter(line => !/^\s*(\*|\/\/)/.test(line)).join('\n');
-    assert.doesNotMatch(code, /\w+\[[^\]\n]+\]\[[^\]\n]+\]\s*=(?!=)/, 'no two-level bracket writes');
+  test('keys publisher-controlled names only into Maps and Sets', () => {
+    // `__proto__` is a legal file name and git tag. On a plain object, `data[name] = …` with it set writes through to
+    // Object.prototype; a Map has no such keys, so the class of bug is gone rather than filtered.
+    for (const file of files) {
+      const code = fs.readFileSync(file, 'utf8').split('\n').filter(line => !/^\s*(\*|\/\/)/.test(line)).join('\n');
+      assert.doesNotMatch(code, /\w+\[[^\]\n]+\]\[[^\]\n]+\]\s*=(?!=)/, `${file}: two-level bracket write`);
+      assert.doesNotMatch(code, /Object\.fromEntries|Object\.assign\(\{\}/, `${file}: builds a plain object from names`);
+    }
   });
 });
+
+function listSources(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return listSources(full);
+    }
+    return /\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts') ? [full] : [];
+  });
+}

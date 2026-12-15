@@ -16,7 +16,7 @@ errors:
           : \"gitlab.com\"\n  }\n]\n"
     - cause: Cache not initialized
       solution:
-        command: 'GitLab CI: Update Cache'
+        command: 'GitLab Components: Update Cache'
         location: Command Palette (Ctrl+Shift+P)
     - cause: File language mode not YAML
       solution:
@@ -38,7 +38,7 @@ errors:
       example: "\"gitlabComponentHelper.componentSources\": [\n  {\n    \"name\":\
         \ \"OpenTofu\",\n    \"path\": \"components/opentofu\",\n    \"gitlabInstance\"\
         : \"gitlab.com\"\n  }\n]\n"
-    - command: 'GitLab CI: Update Cache'
+    - command: 'GitLab Components: Update Cache'
       location: Command Palette (Ctrl+Shift+P)
     - steps:
       - Check bottom-right status bar
@@ -53,7 +53,7 @@ errors:
     - cause: Missing or invalid GitLab token
       solution:
         steps:
-        - 'Run command: GitLab CI: Add Component Project/Group'
+        - 'Run command: GitLab Components: Add Component Project/Group'
         - Enter GitLab instance URL
         - Enter project/group path
         - Provide valid Personal Access Token
@@ -64,7 +64,7 @@ errors:
       solution:
         steps:
         - "Generate new token in GitLab (User Settings \u2192 Access Tokens)"
-        - 'Re-run: GitLab CI: Add Component Project/Group'
+        - 'Re-run: GitLab Components: Add Component Project/Group'
         - Update with new token
     symptom: 'Error: 401 Unauthorized; Private components not loading; API rate limit
       exceeded'
@@ -73,7 +73,7 @@ errors:
     - Token expired
     solutions:
     - steps:
-      - 'Run command: GitLab CI: Add Component Project/Group'
+      - 'Run command: GitLab Components: Add Component Project/Group'
       - Enter GitLab instance URL
       - Enter project/group path
       - Provide valid Personal Access Token
@@ -82,7 +82,7 @@ errors:
       - read_repository
     - steps:
       - "Generate new token in GitLab (User Settings \u2192 Access Tokens)"
-      - 'Re-run: GitLab CI: Add Component Project/Group'
+      - 'Re-run: GitLab Components: Add Component Project/Group'
       - Update with new token
   compilation_errors:
     symptoms:
@@ -159,7 +159,7 @@ errors:
       solution:
         check:
         - Open a .gitlab-ci.yml file
-        - 'Or run: GitLab CI: Browse Components'
+        - 'Or run: GitLab Components: Browse Components'
         activation_events:
         - onLanguage:yaml
         - onLanguage:gitlab-ci
@@ -180,7 +180,7 @@ errors:
     - command: npm run compile
     - check:
       - Open a .gitlab-ci.yml file
-      - 'Or run: GitLab CI: Browse Components'
+      - 'Or run: GitLab Components: Browse Components'
       activation_events:
       - onLanguage:yaml
       - onLanguage:gitlab-ci
@@ -197,11 +197,11 @@ errors:
     causes:
     - cause: Cache needs refresh
       solution:
-        command: 'GitLab CI: Update Cache'
+        command: 'GitLab Components: Update Cache'
         note: Forces fresh fetch from GitLab
     - cause: Corrupted cache
       solution:
-        command: 'GitLab CI: Reset Cache'
+        command: 'GitLab Components: Reset Cache'
         warning: Clears all cached data (requires confirmation)
     - cause: Cache time too long
       solution:
@@ -214,9 +214,9 @@ errors:
     - Corrupted cache
     - Cache time too long
     solutions:
-    - command: 'GitLab CI: Update Cache'
+    - command: 'GitLab Components: Update Cache'
       note: Forces fresh fetch from GitLab
-    - command: 'GitLab CI: Reset Cache'
+    - command: 'GitLab Components: Reset Cache'
       warning: Clears all cached data (requires confirmation)
     - setting: gitlabComponentHelper.cacheTime
       default: 3600
@@ -239,7 +239,7 @@ errors:
     - cause: No authentication token
       solution:
         note: Authenticated requests have higher rate limits
-        action: 'Add GitLab token via: GitLab CI: Add Component Project/Group'
+        action: 'Add GitLab token via: GitLab Components: Add Component Project/Group'
     symptom: 'Error: 429 Too Many Requests; Components loading slowly; Timeout errors'
     common_causes:
     - Too many API requests
@@ -253,7 +253,7 @@ errors:
         default: 3
         recommendation: Lower to 2 to fail faster
     - note: Authenticated requests have higher rate limits
-      action: 'Add GitLab token via: GitLab CI: Add Component Project/Group'
+      action: 'Add GitLab token via: GitLab Components: Add Component Project/Group'
   hover_not_working:
     symptoms:
     - No documentation on hover
@@ -265,7 +265,7 @@ errors:
         location: Hover over the URL part
     - cause: Component not in cache
       solution:
-        command: 'GitLab CI: Update Cache'
+        command: 'GitLab Components: Update Cache'
     - cause: README.md not found in component
       solution:
         note: Component needs README.md or template.yml for docs
@@ -278,7 +278,7 @@ errors:
     solutions:
     - correct_format: 'component: https://gitlab.com/project/path@version'
       location: Hover over the URL part
-    - command: 'GitLab CI: Update Cache'
+    - command: 'GitLab Components: Update Cache'
     - note: Component needs README.md or template.yml for docs
       fallback: Shows basic component info if available
   autocomplete_not_triggering:
@@ -461,13 +461,13 @@ debugging:
     - "View: Output \u2192 GitLab Component Helper"
     note: Shows detailed operation logs
   check_extension_state:
-    command: 'GitLab CI: Show Cache Status'
+    command: 'GitLab Components: Show Cache Status'
     shows:
     - Configured sources
     - Cache statistics
     - Last update time
   test_providers:
-    command: 'GitLab CI: Test Providers'
+    command: 'GitLab Components: Test Providers'
     purpose: Verify all providers are working correctly
 common_solutions:
   reload_window:

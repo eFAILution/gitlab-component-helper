@@ -28,7 +28,7 @@ export function readVersionCheckSettings(): { enabled: boolean; severity: Findin
   const severity = config.get<string>('versionCheck.severity', CONFIG_DEFAULTS['versionCheck.severity']);
   return {
     enabled: config.get<boolean>('versionCheck.enabled', CONFIG_DEFAULTS['versionCheck.enabled']),
-    severity: severity === 'information' ? 'information' : 'warning',
+    severity: severity === 'warning' ? 'warning' : 'information',
   };
 }
 
@@ -73,7 +73,7 @@ export function outdatedRefToFinding(ref: OutdatedComponentRef, file: string, se
   return {
     code: 'outdated-component-version',
     severity,
-    message: `A newer version of '${ref.componentName}' is available: ${ref.latestVersion} (current: ${ref.currentVersion}).`,
+    message: `${ref.latestVersion} is available (pinned: ${ref.currentVersion}).`,
     file,
     range,
     metadata: {

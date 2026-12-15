@@ -1,0 +1,96 @@
+# Decision record for issue #417. How to fill it in: AGENTS.md, "Issues, branches, and records".
+version: '2.0'
+decisions:
+  ADR-417:
+    title: "Ship a headless gitlab-ci-check CLI on npm, staged by trusted publishing"
+    date: '2026-12-04'
+    status: proposed
+    context: |-
+      Issue #417. The extension's checks only run in VS Code, so a team can't
+      require them on every merge request. GitLab's own validation only reads
+      the includes a pipeline applies, and never checks scripts or component
+      versions, so mistakes in tag-only includes and component templates
+      surface late. The MCP server already runs the checks under plain Node,
+      behind the runtime ports, with no vscode import.
+    decision: |-
+      - A CLI, gitlab-ci-check, built from src/cli over the same headless core
+        the MCP server uses (bootstrap, the validation runner, collectFiles),
+        plus ShellCheck through src/core/shellcheck/lintUnits.ts, shared with
+        the extension's provider.
+      - Bundled by esbuild into packages/cli/dist/cli.js with commander and
+        @commander-js/extra-typings as devDependencies, so the npm package has
+        no dependencies.
+      - Every environment variable it reads has an option; the option wins.
+        Output is ESLint's stylish layout, plus an optional GitLab Code Quality
+        report file. Exit codes are 0 clean, 1 findings at or above --fail-on,
+        2 usage error, 3 internal error or an unreadable file, and 4 with
+        --strict when a check couldn't run in full. Without --strict, checks
+        that couldn't run are notes, so a GitLab outage doesn't fail every
+        merge request.
+      - --install-shellcheck downloads a ShellCheck release into the cache
+        directory with Node's built-in fetch, zlib and a small tar reader, and
+        checks its SHA-256 on every run: against checksums built in for the
+        default ShellCheck version, or --shellcheck-checksum, which any other
+        version needs.
+      - packages/cli has the extension's version, set by release-it's
+        after:bump hook. A publish-npm job in Publish Beta (dist-tag beta) and
+        in Release (dist-tag latest) runs npm stage publish with npm trusted
+        publishing, and a maintainer approves each staged version on npm. The
+        bundle is built in a job without id-token write (npm ci
+        --ignore-scripts on beta) and handed over as an artifact.
+    rationale:
+      - Reusing the MCP server's headless core keeps the CLI, the editor and
+        the MCP server reporting the same findings.
+      - A dependency-free bundle installs fast with npx and has no supply chain
+        of its own at install time.
+      - npm allows several trusted publishers per package, so each manual
+        dispatch that publishes the extension can stage the CLI too. A version
+        goes out only when someone asks for it, and a failed job can be re-run.
+      - Building without the OIDC token means a bad dependency or build script
+        that reaches beta can't publish.
+      - Staging adds a human approval on npm before a version is installable.
+    alternatives_considered:
+      - name: Run the MCP server from CI
+        rejected_because: It speaks MCP over stdio, returns agent-oriented JSON
+          and has no exit code for findings.
+      - name: One workflow_run workflow for both channels
+        rejected_because: workflow_run only fires from the copy on the default
+          branch, it would stage a version on every push to beta, and a failed
+          CI job after the version bump left nothing to re-run.
+      - name: release-it's npm.stage in the Release job
+        rejected_because: That job would hold id-token write while it runs npm
+          ci and the build.
+      - name: An NPM_TOKEN secret
+        rejected_because: A long-lived token to store and rotate, where trusted
+          publishing needs none and adds provenance.
+      - name: JS-DevTools/npm-publish
+        rejected_because: A third-party action holding id-token write, for
+          what setup-node and npm publish do directly; its own README
+          recommends that for tag-based publishing.
+      - name: Check the ShellCheck archive only when --shellcheck-checksum is given
+        rejected_because: Most jobs would run the default unchecked, and a
+          tampered archive in a shared job cache would be extracted and run.
+    consequences:
+      positive:
+        - Teams can run the extension's checks on every merge request, with
+          findings in the Code Quality widget.
+        - No npm token to manage; packages get provenance.
+      negative:
+        - Each version waits for a maintainer to approve it on npm, and npm view
+          can't see a staged version, so re-running a publish-npm job that
+          succeeded stages a duplicate to reject.
+        - A trusted publisher expires if it hasn't staged within 2 days of being
+          added, so each is added just before its workflow first runs.
+        - Bumping DEFAULT_SHELLCHECK_VERSION means updating its four checksums,
+          taken from the digests GitHub records for the release files.
+    references:
+      - src/cli/
+      - src/core/shellcheck/install.ts
+      - src/core/shellcheck/lintUnits.ts
+      - .github/workflows/publish-beta.yml
+      - .github/workflows/release.yml
+      - .release-it.json
+      - .release-it.beta.json
+      - packages/cli/README.md
+      - docs/RELEASING.md
+    supersedes: []
