@@ -57,4 +57,19 @@ function cliConfig({ production = false, outfile = 'packages/cli/dist/cli.js' } 
   };
 }
 
-module.exports = { mcpConfig, cliConfig, noVscodePlugin };
+/**
+ * The MCP server bundle published to npm as `gitlab-component-helper`, from `packages/mcp`. A separate package from the
+ * CLI so each keeps its own dependencies and blast radius; both bundle everything, so neither has any.
+ *
+ * @param {{ production?: boolean, outfile?: string }} [options]
+ * @returns {import('esbuild').BuildOptions}
+ */
+function npmMcpConfig({ production = false, outfile = 'packages/mcp/dist/server.js' } = {}) {
+  return {
+    ...mcpConfig({ production, outfile }),
+    // The published package has no source maps to point at.
+    sourcemap: false,
+  };
+}
+
+module.exports = { mcpConfig, cliConfig, npmMcpConfig, noVscodePlugin };

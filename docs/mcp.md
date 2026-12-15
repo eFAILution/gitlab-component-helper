@@ -70,21 +70,31 @@ up.
 
 ## Use it with other MCP clients
 
-The server is `out/mcp/server.js` inside the installed extension, for example
-`~/.vscode/extensions/efailution.gitlab-component-helper-<version>/out/mcp/server.js`. It needs Node.js 22 or later.
-It is not published to npm yet.
+The npm package `gitlab-component-helper` runs the same server the extension gives Copilot. It needs Node.js 22 or later.
+
+Claude Code:
+
+```sh
+claude mcp add -s user gitlab-component-helper -- npx -y gitlab-component-helper
+```
+
+Cursor and other clients that read an `mcpServers` block:
 
 ```json
 {
   "mcpServers": {
     "gitlab-component-helper": {
-      "command": "node",
-      "args": ["/path/to/out/mcp/server.js", "--root", "/path/to/your/repo"],
+      "command": "npx",
+      "args": ["-y", "gitlab-component-helper"],
       "env": { "GCH_TOKEN_GITLAB_COM": "<personal access token with read_api>" }
     }
   }
 }
 ```
+
+Tokens come from `GCH_TOKEN_<HOST>` or `GITLAB_TOKEN` in the environment; tokens saved in VS Code are not shared. The root is the folder the client starts the server in. Add `"--root", "<dir>"` to `args` to use another folder.
+
+To run the bundle from an installed extension instead, use `node` and the path to `out/mcp/server.js` inside the extension folder, for example `~/.vscode/extensions/efailution.gitlab-component-helper-<version>/out/mcp/server.js`.
 
 ### Options
 

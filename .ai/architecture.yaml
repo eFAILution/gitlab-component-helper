@@ -193,7 +193,8 @@ components:
     depends_on:
     - core
     - services
-    notes: Bundled to out/mcp/server.js by esbuild.mcp.js; the build fails on any vscode import
+    notes: Bundled to out/mcp/server.js by esbuild.mcp.js; the build fails on any vscode import. The same entry point is
+      bundled to packages/mcp/dist/server.js (npmMcpConfig) and published to npm as gitlab-component-helper (packages/mcp)
   cli:
     location: src/cli/
     purpose: gitlab-ci-check, the command-line checker for CI pipelines (packages/cli/README.md)
@@ -402,6 +403,9 @@ bundles:
   cli:
     output: packages/cli/dist/cli.js
     config: esbuild.mcp.js
+  npm_mcp:
+    output: packages/mcp/dist/server.js
+    config: esbuild.mcp.js (npmMcpConfig)
   webview_assets:
     output: out/webview/
 performance:
