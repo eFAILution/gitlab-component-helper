@@ -13,6 +13,7 @@ import {
 } from '../core/shellcheck/lintUnits';
 import { extractLintUnits } from '../utils/shellScriptExtractor';
 import type { ShellcheckLevel, SourceFinding } from '../utils/shellcheckOutput';
+import { parseComponentRef } from '../core/validation/componentLookup';
 import type { ToolContext } from '../mcp/tools/context';
 import { groupFetchFailures } from '../mcp/tools/fetchFailures';
 import { cleanName, cleanPath, cleanText } from '../mcp/tools/sanitize';
@@ -76,6 +77,25 @@ function fromFinding(finding: Finding): CliFinding {
     message: cleanText(finding.message).replace(/\s*\n\s*/g, ' '),
     line: finding.range.line + 1,
     column: finding.range.startCol + 1,
+  };
+}
+
+/**
+ * Says a failed fetch was never attempted when its host isn't trusted.
+ *
+ * @param finding - A core validation finding.
+ * @param blockedHosts - Hosts the runner refused to contact, as it named them while fetching.
+ * @returns The finding with a message about the untrusted host when it is a fetch failure for a component on one of
+ * them, otherwise the finding as it was. The code stays `component-fetch-failed`.
+ */
+function explainBlockedHost(finding: Finding, blockedHosts: ReadonlySet<string>): Finding {
+  if (finding.code !== 'component-fetch-failed') return finding;
+  const expandedUrl = finding.metadata && 'expandedUrl' in finding.metadata ? finding.metadata.expandedUrl : undefined;
+  const host = typeof expandedUrl === 'string' ? parseComponentRef(expandedUrl)?.gitlabInstance : undefined;
+  if (host === undefined || !blockedHosts.has(host)) return finding;
+  return {
+    ...finding,
+    message: `Not contacted: ${host} isn't a trusted host. Allow it with --server-host, --trusted-hosts or a token for it.`,
   };
 }
 
@@ -168,7 +188,9 @@ export async function runChecks(input: RunInput): Promise<RunResult> {
       const validation = await runner.validateFile(file, runnerChecks);
       if (validation) {
         text = validation.text;
-        findings.push(...validation.findings.map(fromFinding));
+        // The runner learns a host is blocked while fetching for this file, so its set is complete by now.
+        const blockedHosts = new Set(runner.blockedHosts());
+        findings.push(...validation.findings.map((finding) => fromFinding(explainBlockedHost(finding, blockedHosts))));
       }
     } else {
       text = await context.workspace.readText(file);
