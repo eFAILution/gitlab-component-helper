@@ -115,6 +115,33 @@ suite('CLI run', () => {
     assert.ok(result.notes.some((note) => note.includes('Not contacted: blocked.example')));
   });
 
+  test('says a component on an untrusted host was not contacted, and keeps the generic message for other failures', async () => {
+    const dir = join(root, 'hint');
+    mkdirSync(dir);
+    const hintFile = join(dir, '.gitlab-ci.yml');
+    writeFileSync(hintFile, [
+      'include:',
+      '  - component: Blocked.Example/group/project/deploy@1.0.0',
+      '  - component: gitlab.example.com/group/missing/deploy@1.0.0',
+      '',
+    ].join('\n'));
+    const failing: ToolContext = {
+      ...context,
+      isHostAllowed: (host) => host !== 'blocked.example',
+      services: { ...services, fetchComponent: async () => null },
+    };
+    const result = await runChecks(input(['inputs'], { context: failing, files: [hintFile] }));
+    const [blocked, allowed] = result.files[0].findings;
+    assert.equal(blocked.code, 'component-fetch-failed');
+    assert.equal(
+      blocked.message,
+      "Not contacted: blocked.example isn't a trusted host. Allow it with --server-host, --trusted-hosts or a token for it.",
+    );
+    assert.equal(allowed.code, 'component-fetch-failed');
+    assert.match(allowed.message, /^Unable to fetch component 'gitlab\.example\.com\/group\/missing\/deploy@1\.0\.0'\. Component may not exist/);
+    assert.ok(result.notes.some((note) => note.includes('Not contacted: blocked.example')));
+  });
+
   test('a missing ShellCheck is a note by default and a usage error when scripts is asked for', async () => {
     const missing = { command: join(root, 'absent'), options: { shell: 'sh' as const, severity: 'style' as const, exclude: [] }, knownVariables: [] };
     const result = await runChecks(input(['scripts'], { shellcheck: missing }));

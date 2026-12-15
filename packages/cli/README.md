@@ -102,6 +102,14 @@ npx gitlab-ci-check                                  # every GitLab CI file unde
 npx gitlab-ci-check 'ci/**/*.yml' '!ci/legacy/**'     # files picked by glob
 ```
 
+Components on a self-hosted GitLab need that host allowed, since a host named only in repository files is never contacted. Outside a GitLab job, pass it yourself:
+
+```sh
+npx gitlab-ci-check --server-host gitlab.example.com --token gitlab.example.com=<token>
+```
+
+`--server-host` trusts the host and expands `$CI_SERVER_FQDN` and `$CI_SERVER_HOST` to it. A `GCH_TOKEN_GITLAB_EXAMPLE_COM` environment variable works in place of `--token`. Without the host allowed, a component on it is reported as not contacted instead of fetched. In a GitLab job, `CI_SERVER_HOST` is already set, so your own instance needs neither option.
+
 ## Files
 
 With no paths, the CLI checks every GitLab CI file under `--root`: `.gitlab-ci.yml`, `*.gitlab-ci.yml`, files under `.gitlab/`, and anything matching the `additionalFileGlobs` setting. `node_modules`, `vendor`, `.git` and build output folders are skipped.
