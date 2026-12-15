@@ -194,7 +194,7 @@ jobs:
         working-directory: cli
         # Explicit, so a failed attestation fails the job: npm only enables provenance on its own when it can confirm
         # the package is public, and stages without it, silently, when it can't.
-        run: npm stage publish --tag beta --access public --provenance
+        run: npm stage publish --tag beta --access public --provenance --loglevel verbose
 
   # Stages the MCP package on npm, for a maintainer to approve there. Its own job, so either npm package can be
   # re-run alone. npm view can't see a staged version until it's approved, so re-running this job after it succeeded
@@ -225,4 +225,4 @@ jobs:
         working-directory: mcp
         # Explicit, so a failed attestation fails the job: npm only enables provenance on its own when it can confirm
         # the package is public, and stages without it, silently, when it can't.
-        run: npm stage publish --tag beta --access public --provenance
+        run: npm stage publish --tag beta --access public --provenance --loglevel verbose
