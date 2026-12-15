@@ -12,6 +12,8 @@
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=eFAILution.gitlab-component-helper"><img src="https://vsmarketplacebadges.dev/version-short/eFAILution.gitlab-component-helper.svg" alt="Marketplace version"></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=eFAILution.gitlab-component-helper"><img src="https://vsmarketplacebadges.dev/installs-short/eFAILution.gitlab-component-helper.svg" alt="Installs"></a>
+  <a href="https://www.npmjs.com/package/gitlab-ci-check"><img src="https://img.shields.io/npm/v/gitlab-ci-check?label=gitlab-ci-check" alt="gitlab-ci-check on npm"></a>
+  <a href="https://www.npmjs.com/package/gitlab-component-helper"><img src="https://img.shields.io/npm/v/gitlab-component-helper?label=MCP%20server" alt="gitlab-component-helper MCP server on npm"></a>
   <a href="https://github.com/eFAILution/gitlab-component-helper/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eFAILution/gitlab-component-helper/ci.yml?branch=main&label=CI" alt="CI status"></a>
   <a href="https://github.com/eFAILution/gitlab-component-helper/blob/main/LICENSE"><img src="https://img.shields.io/github/license/eFAILution/gitlab-component-helper" alt="MIT license"></a>
   <a href="https://github.com/eFAILution/AICaC"><img src="https://img.shields.io/badge/AICaC-Comprehensive-success.svg" alt="AICaC"></a>
@@ -223,7 +225,7 @@ The server only reads. It never edits files itself: it suggests edits and the ag
 - Tokens are only sent to GitLab instances from your user settings or saved tokens. A cloned repo can't add hosts.
 - Files are only read inside your open workspace folders.
 
-It also works with other MCP clients, like Claude Code, by running the bundled server with Node. See the [MCP server guide](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/mcp.md).
+It also works with other MCP clients, like Claude Code and Cursor, through npm: `npx -y gitlab-component-helper`. See the [npm package](https://www.npmjs.com/package/gitlab-component-helper) to set it up with your own components, and the [MCP server guide](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/mcp.md) for everything else.
 
 ### Check CI files in your pipeline
 
