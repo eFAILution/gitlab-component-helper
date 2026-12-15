@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+# [0.24.0](https://github.com/eFAILution/gitlab-component-helper/compare/0.22.0...0.24.0) (2026-12-15)
+
+### Bug Fixes
+
+* **catalog:** list every component in a project with more than 20 templates ([#425](https://github.com/eFAILution/gitlab-component-helper/issues/425)) ([84ad7b5](https://github.com/eFAILution/gitlab-component-helper/commit/84ad7b5cd7c0651f34e0e6f99d37d5e4c3424c19))
+* **cli:** say an untrusted host was not contacted instead of a generic fetch failure ([#442](https://github.com/eFAILution/gitlab-component-helper/issues/442)) ([4456d6f](https://github.com/eFAILution/gitlab-component-helper/commit/4456d6fc3953db5c03e6dc87ccb766cfe42ed318)), closes [#441](https://github.com/eFAILution/gitlab-component-helper/issues/441)
+* **hover:** drop Open in GitLab when the component link already opens it ([#415](https://github.com/eFAILution/gitlab-component-helper/issues/415)) ([d7f038e](https://github.com/eFAILution/gitlab-component-helper/commit/d7f038e776647cf406bde5a8dea139f7d870d14d)), closes [#414](https://github.com/eFAILution/gitlab-component-helper/issues/414)
+* **hover:** style input name, type and default apart, and shorten the link tooltip ([#410](https://github.com/eFAILution/gitlab-component-helper/issues/410)) ([a44d7ca](https://github.com/eFAILution/gitlab-component-helper/commit/a44d7caf2ac08d3345093075644b358042a8cd54)), closes [#408](https://github.com/eFAILution/gitlab-component-helper/issues/408)
+* **spec-parser:** read component specs as YAML so array defaults complete as arrays ([#403](https://github.com/eFAILution/gitlab-component-helper/issues/403)) ([4085806](https://github.com/eFAILution/gitlab-component-helper/commit/40858066b8caa6a5d2358a719b31017a60bd3204))
+* **validation:** handle component paths written with https:// ([#409](https://github.com/eFAILution/gitlab-component-helper/issues/409)) ([8b7e6ad](https://github.com/eFAILution/gitlab-component-helper/commit/8b7e6ad6ebe195ec29d39afef1971e8ccff36185)), closes [#407](https://github.com/eFAILution/gitlab-component-helper/issues/407)
+* **validation:** stop flagging every input as unknown after changing a component's version ([#400](https://github.com/eFAILution/gitlab-component-helper/issues/400)) ([e68c34f](https://github.com/eFAILution/gitlab-component-helper/commit/e68c34f87d6264f8944f0f1d420d7d3aafdf35c6))
+
+### Features
+
+* **cli:** add a CLI that checks GitLab CI files and component templates ([#418](https://github.com/eFAILution/gitlab-component-helper/issues/418)) ([ab9ae50](https://github.com/eFAILution/gitlab-component-helper/commit/ab9ae50eab5e66d527d8bdd3d40972f627279f70))
+* **highlighting:** colour CI job scripts as shell ([#395](https://github.com/eFAILution/gitlab-component-helper/issues/395)) ([b7a4e8c](https://github.com/eFAILution/gitlab-component-helper/commit/b7a4e8c3207db022ee66f17131a368804f152e03))
+* **linting:** check CI job scripts with ShellCheck ([#396](https://github.com/eFAILution/gitlab-component-helper/issues/396)) ([b1f0be2](https://github.com/eFAILution/gitlab-component-helper/commit/b1f0be26d791528783947671de69127d81df0c91))
+* **mcp:** help agents pick catalog components for a repo's CI ([#427](https://github.com/eFAILution/gitlab-component-helper/issues/427)) ([2d18fad](https://github.com/eFAILution/gitlab-component-helper/commit/2d18fad6b81300ae08d8be975a7c3cde6b764e63)), closes [#426](https://github.com/eFAILution/gitlab-component-helper/issues/426)
+* **mcp:** publish the MCP server as the gitlab-component-helper npm package ([#435](https://github.com/eFAILution/gitlab-component-helper/issues/435)) ([8ae8903](https://github.com/eFAILution/gitlab-component-helper/commit/8ae8903915ed66a1062336c5d170d2ed8c0a59ad)), closes [#434](https://github.com/eFAILution/gitlab-component-helper/issues/434)
+* modernize the UI and cut startup cost ([#405](https://github.com/eFAILution/gitlab-component-helper/issues/405)) ([e65f956](https://github.com/eFAILution/gitlab-component-helper/commit/e65f9569a359d4a2774df04a5c855d8e17043ce9)), closes [#404](https://github.com/eFAILution/gitlab-component-helper/issues/404)
+
 # [0.22.0](https://github.com/eFAILution/gitlab-component-helper/compare/0.20.1...0.22.0) (2026-11-10)
 
 ### Bug Fixes
