@@ -40,20 +40,20 @@ The workflow's `concurrency` group queues a second dispatch instead of racing it
 ## Pre-releases (`beta`)
 
 - **Versioning:** on every push to `beta`, the `release` job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs `release-it --config .release-it.beta.json --ci` after the test suites pass. It commits the version bump but doesn't tag or create a GitHub Release.
-- **Publishing:** GitHub → **Actions** → **Publish Beta** → **Run workflow** on `beta`, entering the exact version (it must match `package.json` and `packages/cli/package.json`). It checks the branch, the version, that HEAD is a `chore(release):` commit, the test suite, `npm audit --omit=dev --audit-level=high`, a gitleaks scan, and the odd minor in a `verify` job. Then `vsce publish --pre-release` runs in the protected `publish-beta` environment.
+- **Publishing:** GitHub → **Actions** → **Publish Beta** → **Run workflow** on `beta`, entering the exact version (it must match `package.json`, `packages/cli/package.json` and `packages/mcp/package.json`). It checks the branch, the version, that HEAD is a `chore(release):` commit, the test suite, `npm audit --omit=dev --audit-level=high`, a gitleaks scan, and the odd minor in a `verify` job. Then `vsce publish --pre-release` runs in the protected `publish-beta` environment.
 
-## npm (`gitlab-ci-check` CLI)
+## npm (`gitlab-ci-check` CLI and `gitlab-component-helper` MCP server)
 
-[`packages/cli`](../packages/cli) has the extension's version: release-it's `after:bump` hook sets `packages/cli/package.json` before it packages the `.vsix`, so the `chore(release):` commit carries both. The same dispatches that publish the extension stage the CLI on npm:
+Two packages go to npm with the extension's version: [`packages/cli`](../packages/cli) (`gitlab-ci-check`) and [`packages/mcp`](../packages/mcp) (`gitlab-component-helper`, the MCP server). They are separate so each keeps its own dependencies and blast radius. release-it's `after:bump` hook sets both `package.json` files before it packages the `.vsix`, so the `chore(release):` commit carries all three. The same dispatches that publish the extension stage both packages on npm, each in its own job (`publish-npm` for the CLI, `publish-npm-mcp` for the MCP server):
 
-- **Beta:** **Publish Beta**'s `publish-npm` job, with the `beta` dist-tag. A `build-cli` job builds the bundle with `npm ci --ignore-scripts`, without the npm token, and hands it over as an artifact.
-- **Stable:** **Release**'s `publish-npm` job, with the `latest` dist-tag, from the bundle the `release` job built.
+- **Beta:** **Publish Beta**'s `publish-npm` and `publish-npm-mcp` jobs, with the `beta` dist-tag. A `build-cli` job builds both bundles with `npm ci --ignore-scripts`, without the npm token, and hands each over as an artifact.
+- **Stable:** **Release**'s `publish-npm` and `publish-npm-mcp` jobs, with the `latest` dist-tag, from the bundles the `release` job built.
 
-Each job runs `npm stage publish --provenance` in the `publish-beta` or `publish-main` environment, and a maintainer approves the staged version on npmjs.com before it's installable. The npm and Marketplace jobs don't wait for each other, so either can be re-run alone. `npm view` can't see a staged version until it's approved, so re-running a `publish-npm` job that succeeded stages the version again; reject the duplicate on npmjs.com.
+Each job runs `npm stage publish --provenance` in the `publish-beta` or `publish-main` environment, and a maintainer approves the staged version on npmjs.com before it's installable. The npm and Marketplace jobs don't wait for each other, so each can be re-run alone. `npm view` can't see a staged version until it's approved, so re-running an npm job that succeeded stages the version again; reject the duplicate on npmjs.com.
 
 The jobs authenticate with npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so there is no npm token. `npm stage` needs npm 11.15.0 or later, so the jobs pin Node 24.24.0, which bundles npm 11.21.3.
 
-One-time setup on npmjs.com: add two trusted publishers to the package, both GitHub Actions in repository `eFAILution/gitlab-component-helper`: workflow `publish-beta.yml` with environment `publish-beta`, and workflow `release.yml` with environment `publish-main`. A trusted publisher expires if it hasn't staged or published within 2 days, so add each one just before its workflow first runs.
+One-time setup on npmjs.com: add two trusted publishers to each package (`gitlab-ci-check` and `gitlab-component-helper`), both GitHub Actions in repository `eFAILution/gitlab-component-helper`: workflow `publish-beta.yml` with environment `publish-beta`, and workflow `release.yml` with environment `publish-main`. A trusted publisher expires if it hasn't staged or published within 2 days, so add each one just before its workflow first runs.
 
 ## Local tooling
 
