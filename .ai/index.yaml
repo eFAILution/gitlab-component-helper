@@ -18,6 +18,7 @@ keys:
   architecture:
   - adapters
   - cache
+  - cli
   - component
   - constants
   - core
