@@ -49,7 +49,7 @@ Two packages go to npm with the extension's version: [`packages/cli`](../package
 - **Beta:** **Publish Beta**'s `publish-npm` and `publish-npm-mcp` jobs, with the `beta` dist-tag. A `build-cli` job builds both bundles with `npm ci --ignore-scripts`, without the npm token, and hands each over as an artifact.
 - **Stable:** **Release**'s `publish-npm` and `publish-npm-mcp` jobs, with the `latest` dist-tag, from the bundles the `release` job built.
 
-Each job runs `npm stage publish --provenance` in the `publish-beta` or `publish-main` environment, and a maintainer approves the staged version on npmjs.com before it's installable. The npm and Marketplace jobs don't wait for each other, so each can be re-run alone. `npm view` can't see a staged version until it's approved, so re-running an npm job that succeeded stages the version again; reject the duplicate on npmjs.com.
+Each job runs `npm stage publish --provenance` in the `publish-beta` or `publish-main` environment, and a maintainer approves the staged version on npmjs.com before it's installable. The npm and Marketplace jobs don't wait for each other, so each can be re-run alone. `npm view` can't see a staged version until it's approved, so re-running an npm job that succeeded stages the version again; reject the duplicate on npmjs.com. All three share one version, so every dispatch stages both packages even when only one of them, or only the extension, changed. Reject the staged version of a package that didn't change; npm doesn't mind gaps between versions.
 
 The jobs authenticate with npm [trusted publishing](https://docs.npmjs.com/trusted-publishers), so there is no npm token. `npm stage` needs npm 11.15.0 or later, so the jobs pin Node 24.24.0, which bundles npm 11.21.3.
 

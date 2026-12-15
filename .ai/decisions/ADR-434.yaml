@@ -29,7 +29,7 @@ decisions:
         - Any MCP client can run the server with one npx command.
         - A fix or dependency change in one package does not touch the other.
       negative:
-        - The package version follows the extension's, so an extension-only fix still bumps the package.
+        - The package version follows the extension's, so an extension-only fix still stages a package with no changes; the maintainer rejects it on npm.
         - Outside VS Code the server doesn't get tokens saved in the editor; users set them in the environment.
         - There are two packages to register trusted publishers for.
     references:
