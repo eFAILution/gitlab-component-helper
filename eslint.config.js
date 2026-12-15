@@ -42,6 +42,7 @@ module.exports = [
       'out/**',
       'out-test/**',
       'packages/cli/dist/**',
+      'packages/mcp/dist/**',
       '.vscode-test/**',
       '.husky/**',
     ],
