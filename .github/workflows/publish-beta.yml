@@ -11,10 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  publish:
+  verify:
     runs-on: ubuntu-latest
-    environment:
-      name: publish-beta
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -33,16 +31,18 @@ jobs:
           fi
           echo "✅ Branch verified: $BRANCH"
 
-      # Guardrail 2: Input version must match package.json
+      # Guardrail 2: Input version must match package.json and packages/cli/package.json
       - name: Verify version input
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          if [ "$INPUT_VERSION" != "$PKG_VERSION" ]; then
-            echo "❌ Input version ($INPUT_VERSION) does not match package.json ($PKG_VERSION)"
-            exit 1
-          fi
+          for manifest in package.json packages/cli/package.json; do
+            PKG_VERSION=$(node -p "require('./$manifest').version")
+            if [ "$INPUT_VERSION" != "$PKG_VERSION" ]; then
+              echo "❌ Input version ($INPUT_VERSION) does not match $manifest ($PKG_VERSION)"
+              exit 1
+            fi
+          done
           echo "✅ Version confirmed: $INPUT_VERSION"
 
       # Guardrail 3: HEAD must be a release commit
@@ -90,6 +90,24 @@ jobs:
           fi
           echo "✅ Version $VERSION is valid for pre-release (odd minor: $MINOR)"
 
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment:
+      name: publish-beta
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Install vsce
         run: npm install -g @vscode/vsce
 
@@ -108,3 +126,64 @@ jobs:
           name: vsix-beta-${{ github.sha }}
           path: '*.vsix'
           retention-days: 90
+
+  # Builds the CLI package without lifecycle scripts, in a job that can't publish, so code from beta never runs
+  # where the npm OIDC token is available.
+  build-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build the CLI bundle
+        run: node esbuild.js --production
+
+      - name: Upload the CLI package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: cli-beta-${{ github.sha }}
+          path: packages/cli/
+          if-no-files-found: error
+          retention-days: 90
+
+  # Stages the CLI package on npm, for a maintainer to approve there. It doesn't wait for the Marketplace publish, so
+  # either can be re-run alone. npm view can't see a staged version until it's approved, so re-running this job after
+  # it succeeded stages the version again.
+  publish-npm:
+    needs: [verify, build-cli]
+    runs-on: ubuntu-latest
+    environment:
+      name: publish-beta
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download the CLI package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: cli-beta-${{ github.sha }}
+          path: cli
+
+      # Pinned: Node 24.24.0 bundles npm 11.21.3, and npm stage needs 11.15.0 or later. No registry-url: setup-node
+      # would set NODE_AUTH_TOKEN, which takes precedence over the OIDC exchange.
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '24.24.0'
+
+      - name: Stage on npm
+        working-directory: cli
+        # Explicit, so a failed attestation fails the job: npm only enables provenance on its own when it can confirm
+        # the package is public, and stages without it, silently, when it can't.
+        run: npm stage publish --tag beta --access public --provenance

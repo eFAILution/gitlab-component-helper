@@ -23,7 +23,10 @@
   },
   "hooks": {
     "before:init": [],
-    "after:bump": "npm run package && vsce package ${version} --pre-release",
+    "after:bump": [
+      "cd packages/cli && npm pkg set version=${version}",
+      "npm run package && vsce package ${version} --pre-release"
+    ],
     "after:release": "echo '\ud83d\udce6 Beta ${version} packaged and ready for manual marketplace publish'"
   },
   "plugins": {

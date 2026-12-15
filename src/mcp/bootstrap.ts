@@ -41,7 +41,27 @@ function sourceHosts(sources: unknown): string[] {
 
 const noRepoContext: RepoContextPort<string> = { remoteContext: async () => ({}), nonGitLabRemote: async () => null };
 
-export async function bootstrap(argv: readonly string[], env: NodeJS.ProcessEnv, cwd: string): Promise<McpContext> {
+export interface BootstrapOptions {
+  /** Wraps the repository lookup, e.g. to answer from CI variables before asking git. */
+  repoContext?(fallback: RepoContextPort<string>): RepoContextPort<string>;
+}
+
+/**
+ * Builds the runtime from the arguments and environment, installs and locks it, and returns what the tools need.
+ *
+ * @param argv - Server arguments (`--root`, `--cache-dir`, `--log-level`, `--config`).
+ * @param env - Environment; token variables are read and deleted from it.
+ * @param cwd - Default root when no `--root` is given.
+ * @param options - Hooks for other hosts, such as the CLI.
+ * @returns The workspace, repository lookup, host allowlist and spec cache.
+ * @throws {ArgsError} For arguments the server can't use.
+ */
+export async function bootstrap(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  options: BootstrapOptions = {}
+): Promise<McpContext> {
   const warnings: string[] = [];
   const warn = (message: string) => warnings.push(message);
   // Take the tokens out of the environment before anything else can read or pass it on.
@@ -87,9 +107,10 @@ export async function bootstrap(argv: readonly string[], env: NodeJS.ProcessEnv,
 
   const gitPath = resolveGitPath(env);
   if (!gitPath) logger.warn('[MCP] git not found on PATH; CI variables like $CI_SERVER_FQDN will not be expanded', 'MCP');
+  const repoContext = gitPath ? createGitCliRepoContext({ gitPath, allowedRoots: workspace.roots() }) : noRepoContext;
   return {
     workspace,
-    repoContext: gitPath ? createGitCliRepoContext({ gitPath, allowedRoots: workspace.roots() }) : noRepoContext,
+    repoContext: options.repoContext ? options.repoContext(repoContext) : repoContext,
     isHostAllowed: network.isAllowed,
     specCache,
   };

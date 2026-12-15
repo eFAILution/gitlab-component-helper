@@ -94,8 +94,9 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
 
-      # Bumps the version (requireEvenMinor), writes CHANGELOG.md, packages the .vsix, pushes the
-      # chore(release) commit and tag, and creates the GitHub Release with the .vsix attached.
+      # Bumps the version (requireEvenMinor) in package.json and packages/cli/package.json, writes CHANGELOG.md,
+      # builds the .vsix and the CLI bundle, pushes the chore(release) commit and tag, and creates the GitHub Release
+      # with the .vsix attached.
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -113,6 +114,56 @@ jobs:
           path: gitlab-component-helper-${{ steps.version.outputs.version }}.vsix
           if-no-files-found: error
           retention-days: 90
+
+      - name: Upload the CLI package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: cli-${{ steps.version.outputs.version }}
+          path: packages/cli/
+          if-no-files-found: error
+          retention-days: 90
+
+  # Stages the CLI package the release job built on npm, for a maintainer to approve there. It runs beside the
+  # Marketplace publish, so either can be re-run alone. npm view can't see a staged version until it's approved, so
+  # re-running this job after it succeeded stages the version again.
+  publish-npm:
+    needs: release
+    runs-on: ubuntu-latest
+    environment:
+      name: publish-main
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download the CLI package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: cli-${{ needs.release.outputs.version }}
+          path: cli
+
+      - name: Check the package version
+        working-directory: cli
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          actual=$(node -p "require('./package.json').version")
+          if [ "$actual" != "$VERSION" ]; then
+            echo "::error::packages/cli/package.json has version $actual, expected $VERSION."
+            exit 1
+          fi
+
+      # Pinned: Node 24.24.0 bundles npm 11.21.3, and npm stage needs 11.15.0 or later. No registry-url: setup-node
+      # would set NODE_AUTH_TOKEN, which takes precedence over the OIDC exchange.
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '24.24.0'
+
+      - name: Stage on npm
+        working-directory: cli
+        # Explicit, so a failed attestation fails the job: npm only enables provenance on its own when it can confirm
+        # the package is public, and stages without it, silently, when it can't.
+        run: npm stage publish --tag latest --access public --provenance
 
   # Publishes the exact .vsix attached to the GitHub Release. If this job fails, re-run just this job:
   # the version, tag and release already exist.

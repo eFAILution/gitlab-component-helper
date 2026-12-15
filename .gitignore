@@ -38,6 +38,7 @@ node_modules
 .vscode-test
 out
 out-test
+packages/cli/dist
 junit.xml
 
 # Other

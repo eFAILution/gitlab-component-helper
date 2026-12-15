@@ -1,21 +1,14 @@
-import { execFile } from 'node:child_process';
 import * as vscode from 'vscode';
 import { CONFIG_DEFAULTS } from '../core/config/defaults';
+import { lintUnits, ShellcheckNotFoundError, type ShellcheckRunSettings } from '../core/shellcheck/lintUnits';
 import { isGitLabCIFile } from '../utils/gitlabCiFileMatcher';
 import { Logger } from '../utils/logger';
-import { runLintPool } from '../utils/lintPool';
 import { loadShellCheck } from '../shellcheckLoader';
-import type { LintUnit } from '../utils/shellScriptExtractor';
 import {
-  buildShellcheckArgs,
   disableDirectiveEdit,
-  filterGitLabFalsePositives,
   isShellcheckLevel,
   isShellcheckShell,
-  mapToSource,
-  parseShellcheckJson,
   type ShellcheckLevel,
-  type ShellcheckOptions,
   type SourceFinding,
 } from '../utils/shellcheckOutput';
 
@@ -31,10 +24,6 @@ const YAML_WITH_SCRIPT_DISMISSED_KEY = 'gitlabComponentHelper.shellcheck.yamlWit
 const EXCLUDE_CODE_COMMAND = 'gitlabComponentHelper.shellcheck.excludeCode';
 /** Wait after the last edit before linting. */
 const DEBOUNCE_MS = 500;
-/** Longest a single ShellCheck run may take before it's killed. */
-const RUN_TIMEOUT_MS = 10_000;
-/** ShellCheck processes run at once for one document. */
-const MAX_CONCURRENT_RUNS = 4;
 
 /** VS Code severity for each ShellCheck level; `style` findings show as hints rather than squiggles. */
 const SEVERITY: Record<ShellcheckLevel, vscode.DiagnosticSeverity> = {
@@ -44,18 +33,9 @@ const SEVERITY: Record<ShellcheckLevel, vscode.DiagnosticSeverity> = {
   style: vscode.DiagnosticSeverity.Hint,
 };
 
-/** The ShellCheck binary couldn't be found (ENOENT); the message is the command that was tried. */
-class ShellcheckNotFoundError extends Error {}
-
 /** The `gitlabComponentHelper.shellcheck.*` settings, validated. */
-interface Settings {
+interface Settings extends ShellcheckRunSettings {
   enabled: boolean;
-  /** Binary to run: the configured path, else `shellcheck` from `PATH`. */
-  command: string;
-  /** Dialect, minimum severity and excluded codes passed to ShellCheck. */
-  options: ShellcheckOptions;
-  /** Names or globs of variables set outside the file, so SC2154 isn't reported for them. */
-  knownVariables: string[];
 }
 
 /**
@@ -75,37 +55,6 @@ function readSettings(): Settings {
     },
     knownVariables: config.get<string[]>('knownVariables', CONFIG_DEFAULTS['shellcheck.knownVariables']),
   };
-}
-
-/**
- * Runs ShellCheck with `input` on stdin. ShellCheck exits non-zero when it has findings, so any run that produced
- * output counts as success, unless the process was killed by the timeout or `signal`.
- *
- * @param command - Binary name or path.
- * @param args - ShellCheck arguments.
- * @param input - Script to lint.
- * @param signal - Aborting it kills the process.
- * @returns ShellCheck's stdout.
- */
-function runShellcheck(command: string, args: string[], input: string, signal: AbortSignal): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      command,
-      args,
-      { timeout: RUN_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', signal },
-      (error, stdout) => {
-        if (signal.aborted) reject(signal.reason);
-        else if (error?.code === 'ENOENT') reject(new ShellcheckNotFoundError(command));
-        else if (error?.killed) reject(error);
-        else if (stdout) resolve(stdout);
-        else if (error) reject(error);
-        else resolve('');
-      },
-    );
-    // The process may exit before reading all of stdin; the callback reports the outcome.
-    child.stdin?.on('error', () => undefined);
-    child.stdin?.end(input);
-  });
 }
 
 /** Where each diagnostic's disable directive can go, for the document version the diagnostics were made from. */
@@ -347,7 +296,8 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
     const version = document.version;
     const units = loadShellCheck().extractLintUnits(document.getText());
     try {
-      const findings = await this.runAll(units, settings, run.signal);
+      const findings = await lintUnits(units, settings, run.signal, error =>
+        this.logger.warn(`[ShellCheckProvider] ShellCheck failed on one block: ${error}`, 'ShellCheckProvider'));
       if (document.isClosed || document.version !== version) return;
       const offsets = new Map<string, number>();
       this.diagnostics.set(document.uri, this.toDiagnostics(document, findings, offsets));
@@ -365,33 +315,6 @@ export class ShellCheckProvider implements vscode.CodeActionProvider {
     } finally {
       if (this.runs.get(key) === run) this.runs.delete(key);
     }
-  }
-
-  /**
-   * Runs ShellCheck over each unit, at most {@link MAX_CONCURRENT_RUNS} at a time. A unit that fails (a timeout,
-   * EACCES) is logged and skipped; a missing binary ends the run.
-   *
-   * @param units - Lint units for one document.
-   * @param settings - Current settings.
-   * @param signal - Aborted when the document changes or closes.
-   * @returns Filtered findings positioned in the source.
-   */
-  private async runAll(units: LintUnit[], settings: Settings, signal: AbortSignal): Promise<SourceFinding[]> {
-    const args = buildShellcheckArgs(settings.options);
-    const results = await runLintPool(
-      units,
-      async (unit, unitSignal) => {
-        const stdout = await runShellcheck(settings.command, args, unit.content, unitSignal);
-        return mapToSource(unit, filterGitLabFalsePositives(unit, parseShellcheckJson(stdout), settings.knownVariables));
-      },
-      {
-        concurrency: MAX_CONCURRENT_RUNS,
-        signal,
-        isFatal: error => error instanceof ShellcheckNotFoundError,
-        onError: error => this.logger.warn(`[ShellCheckProvider] ShellCheck failed on one block: ${error}`, 'ShellCheckProvider'),
-      },
-    );
-    return results.flat();
   }
 
   /**
