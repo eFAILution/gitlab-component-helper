@@ -1,0 +1,38 @@
+version: '2.0'
+decisions:
+  ADR-434:
+    title: Publish the MCP server as its own npm package
+    status: proposed
+    date: '2026-12-15'
+    context: >-
+      The MCP server only reaches users through the VS Code extension. Copilot Chat registers it on its own, but other
+      MCP clients (Claude Code, Cursor, Antigravity) need a node command pointed at a versioned path under the editor's
+      extensions folder, which changes on every update and needs a POSIX shell to resolve. The CLI already ships to npm
+      as gitlab-ci-check (#418), and the server needs the same kind of home.
+    decision: >-
+      The MCP server is its own npm package, `gitlab-component-helper`, built from `packages/mcp` and run with
+      `npx -y gitlab-component-helper`. It is separate from `gitlab-ci-check`; each package is one bundled file with no
+      runtime dependencies.
+    rationale:
+      - Tools run with npx must have no runtime dependencies, because consumers cannot pin transitive ones.
+      - Separate packages keep each one's dependencies and blast radius its own.
+      - The package name matches the command, so there is no subcommand to remember.
+      - One install path for every MCP client and OS, with no editor paths to find.
+      - Tokens (GCH_TOKEN_<HOST>, GITLAB_TOKEN) and the current-folder root already work when the server runs alone.
+    alternatives_considered:
+      - name: One package with a dispatcher bin
+        rejected_because: A dependency one tool needs would ship to every user of the other.
+      - name: Keep pointing clients at the extension folder
+        rejected_because: Breaks on every extension update and doesn't work on Windows.
+    consequences:
+      positive:
+        - Any MCP client can run the server with one npx command.
+        - A fix or dependency change in one package does not touch the other.
+      negative:
+        - The package version follows the extension's, so an extension-only fix still bumps the package.
+        - Outside VS Code the server doesn't get tokens saved in the editor; users set them in the environment.
+        - There are two packages to register trusted publishers for.
+    references:
+      - https://github.com/eFAILution/gitlab-component-helper/issues/434
+      - https://github.com/eFAILution/gitlab-component-helper/pull/418
+      - docs/mcp.md
