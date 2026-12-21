@@ -2,39 +2,39 @@
 version: '2.0'
 decisions:
   ADR-451:
-    title: "Publish to the Marketplace with Azure workload identity"
+    title: "Publish to the Marketplace with Trusted Publishing"
     date: '2026-12-21'
     status: accepted
     context: |-
       Issue #451. Publish Beta and Release logged in to the VS Code Marketplace with VSCE_PAT, a long-lived Azure
       DevOps token stored as a repo secret. npm already publishes through trusted publishing, so the PAT was the last
-      static publishing secret in the repo.
+      static publishing secret in the repo. Global Azure DevOps PATs also retire on 2027-01-27.
     decision: |-
-      An Entra app registration (client and tenant IDs in the AZURE_CLIENT_ID and AZURE_TENANT_ID repo variables)
-      trusts the publish-beta and publish-main environments through federated credentials. The repo's OIDC subject
-      uses the immutable format (owner and repo IDs), which the credentials match. Both publish jobs get
-      `id-token: write`, log in with azure/login, print the identity's Marketplace profile ID, and publish with
-      `vsce publish --azure-credential`. Until `vsce verify-pat --azure-credential` passes, they fall back to
-      VSCE_PAT with a warning. A follow-up drops the fallback and deletes the secret. Publish Beta now builds the
-      .vsix in its own job without an environment or OIDC token, the way Release already does, so npm lifecycle
-      scripts never run where the Marketplace login is available.
+      Both publish jobs run `vsce publish --oidc` with `id-token: write`. Two Trusted Publishing policies on the
+      eFAILution publisher trust publish-beta.yml in the publish-beta environment and release.yml in the publish-main
+      environment. There is no PAT fallback. Publish Beta builds the .vsix in its own job without an environment or
+      OIDC token, the way Release already does, so npm lifecycle scripts never run where a publish token is available.
     rationale:
-      - "Short-lived tokens tied to a protected environment replace a secret that lasts up to a year."
+      - A 15-minute credential tied to a repo, workflow file and protected environment replaces a stored secret.
       - The publish environments already require a reviewer and limit branches, so the trust rule inherits both.
-      - The fallback lets this merge before the identity joins the publisher, without breaking a publish.
+      - It needs nothing outside GitHub and the Marketplace.
     alternatives_considered:
+      - name: Azure workload identity (azure/login and `vsce publish --azure-credential`)
+        rejected_because: >-
+          Merged first in #452, then replaced. It needs an Entra tenant, an app registration and publisher membership.
+          Its fallback check also never tested Azure, because vsce uses VSCE_PAT from the environment before
+          --azure-credential.
       - name: Keep VSCE_PAT with a short expiry
         rejected_because: It still leaves a static secret to rotate and leak.
       - name: GitHub App workload federation (2026-12-18 preview)
         rejected_because: It only issues GitHub tokens, and only for org-owned repos.
     consequences:
       positive:
-        - No stored Marketplace secret once the fallback is removed.
-        - A renamed or recreated repo can't match the trust rule, since the subject uses IDs.
+        - No stored Marketplace secret and no Azure account to keep.
       negative:
-        - Publishing now depends on an Azure tenant and app registration that someone has to keep.
-        - "Until the follow-up, VSCE_PAT stays in the repo as a fallback."
+        - Renaming a publish workflow file or its environment breaks publishing until the Marketplace policy matches.
+        - A missing or wrong policy fails the publish job, since there is no fallback.
     references:
       - .github/workflows/publish-beta.yml
       - .github/workflows/release.yml
-      - https://github.com/eFAILution/gitlab-component-helper/issues/451
+      - https://developer.microsoft.com/blog/trusted-publishing-visual-studio-marketplace/
