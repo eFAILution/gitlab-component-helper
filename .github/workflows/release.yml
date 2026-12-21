@@ -239,28 +239,8 @@ jobs:
       - name: Install vsce
         run: npm install -g "@vscode/vsce@$VSCE_VERSION"
 
-      - name: Log in to Azure
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906  # v3.1.0
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          allow-no-subscriptions: true
-
-      - name: Show Marketplace identity
-        # The Marketplace adds a member by this ID. Not a secret.
-        run: |
-          az rest --method get --resource 499b84ac-1321-427f-aa17-267ca6975798 \
-            --url "https://app.vssps.visualstudio.com/_apis/profile/profiles/me?api-version=7.1-preview.3" \
-            --query "{id: id, name: displayName}" --output table || echo "::warning::Could not read the Marketplace profile"
-
+      # Trusted Publishing (ADR-451): the Marketplace policy names this repo, this file and the publish-main environment.
       - name: Publish to the VS Code Marketplace
         env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
           VSIX: gitlab-component-helper-${{ needs.release.outputs.version }}.vsix
-        run: |
-          if vsce verify-pat --azure-credential eFAILution; then
-            vsce publish --packagePath "$VSIX" --azure-credential
-          else
-            echo "::warning::The Azure identity can't publish as eFAILution yet, so this run used VSCE_PAT. See ADR-451."
-            vsce publish --packagePath "$VSIX" --pat "$VSCE_PAT"
-          fi
+        run: vsce publish --packagePath "$VSIX" --oidc
