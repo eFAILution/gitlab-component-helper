@@ -118,7 +118,10 @@ export class ComponentCacheManager implements Disposable {
     await this.ensureLoaded();
     if (!this.sourcesChanged()) return;
     await this.ensureInitialized();
-    if (this.sourcesChanged()) await this.refreshComponents();
+    // The first call can join a refresh that started before the latest edit, so allow one more.
+    for (let attempt = 0; attempt < 2 && this.sourcesChanged(); attempt++) {
+      await this.refreshComponents();
+    }
   }
 
   private configuredSources(): ComponentSource[] {

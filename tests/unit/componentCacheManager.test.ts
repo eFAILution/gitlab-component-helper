@@ -139,7 +139,8 @@ suite('ComponentCacheManager with changed componentSources', () => {
 
   /** A manager over `stored`, whose project fetches are recorded and return one component per source. */
   async function openManager(configured: ComponentSource[], stored: PersistentCacheData, eagerRefresh = true) {
-    installFakeRuntime({ componentSources: configured }, { storage: createDefaultRuntime().storage });
+    const settings = { componentSources: configured };
+    installFakeRuntime(settings, { storage: createDefaultRuntime().storage });
     await getRuntime().storage.update(CACHE_KEY_COMPONENTS, stored);
     const manager = new ComponentCacheManager({ eagerRefresh });
     const fetched: string[] = [];
@@ -149,7 +150,7 @@ suite('ComponentCacheManager with changed componentSources', () => {
       fetched.push(path);
       return [{ ...COMPONENT, gitlabInstance, source, sourcePath: path, availableVersions: ['1.2.3'] }];
     };
-    return { manager, fetched };
+    return { manager, fetched, settings };
   }
 
   const sourceNames = async (manager: ComponentCacheManager) =>
@@ -204,6 +205,29 @@ suite('ComponentCacheManager with changed componentSources', () => {
     await manager.ensureSourcesCurrent();
 
     assert.deepStrictEqual(await sourceNames(manager), ['Tools']);
+    assert.deepStrictEqual(fetched, ['group/tools']);
+    manager.dispose();
+  });
+
+  test('ensureSourcesCurrent refetches again when the sources change during a refresh', async () => {
+    const { manager, fetched, settings } = await openManager([TOOLS], storedCache(CURRENT_CACHE_VERSION, [TOOLS]), false);
+    const running = manager.refreshComponents();
+    await manager.ensureLoaded();
+    await Promise.resolve();
+    settings.componentSources = [SHARED];
+    await manager.ensureSourcesCurrent();
+    await running;
+
+    assert.deepStrictEqual(fetched, ['group/tools', 'group/shared-ci']);
+    assert.deepStrictEqual(await sourceNames(manager), ['Shared CI']);
+    manager.dispose();
+  });
+
+  test('getComponents refetches a fresh cache that came from other sources', async () => {
+    const { manager, fetched } = await openManager([TOOLS], storedCache(CURRENT_CACHE_VERSION, [SHARED]), false);
+    await manager.getComponents();
+    await manager.refreshComponents();
+
     assert.deepStrictEqual(fetched, ['group/tools']);
     manager.dispose();
   });
