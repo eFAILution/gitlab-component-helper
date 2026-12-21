@@ -2,6 +2,7 @@
  * Cache-related type definitions for the GitLab Component Helper extension
  */
 
+import type { ComponentSource } from './api';
 import type { ParameterDefault } from './git-component';
 
 /**
@@ -137,6 +138,8 @@ export interface VersionCacheSnapshot {
 export interface PersistentCacheData {
   components: CachedComponent[];
   lastRefreshTime: number;
+  /** The `componentSources` the last refresh fetched. Absent in caches written before it was tracked. */
+  sources?: ComponentSource[];
   /** Serialized version caches. A bare `Array<[key, tags]>` is also accepted on read (no default branches). */
   projectVersionsCache: VersionCacheSnapshot | Array<[string, string[]]>;
   version: string;

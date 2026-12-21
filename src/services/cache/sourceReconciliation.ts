@@ -37,3 +37,25 @@ export function reconcileComponentSource(
     tagPattern: component.tagPattern ?? match.tagPattern,
   };
 }
+
+const sourceKey = ({ name, path, gitlabInstance, type, tagPattern }: ComponentSource): string =>
+  JSON.stringify([name, path, normalizeInstance(gitlabInstance || DEFAULT_GITLAB_INSTANCE), type ?? 'project', tagPattern ?? null]);
+
+/** Whether both lists name the same sources in the same order. An omitted setting equals its default. */
+export function sameSources(a: readonly ComponentSource[], b: readonly ComponentSource[]): boolean {
+  return a.length === b.length && a.every((source, index) => sourceKey(source) === sourceKey(b[index]));
+}
+
+/**
+ * Drop the components that came from a source in `previous` that `current` removed or changed. Components fetched
+ * outside any configured source (an ad-hoc hover) stay.
+ */
+export function dropRemovedSources(
+  components: CachedComponent[],
+  previous: readonly ComponentSource[],
+  current: readonly ComponentSource[],
+): CachedComponent[] {
+  const currentKeys = new Set(current.map(sourceKey));
+  const removedNames = new Set(previous.filter(source => !currentKeys.has(sourceKey(source))).map(source => source.name));
+  return components.filter(component => !removedNames.has(component.source));
+}

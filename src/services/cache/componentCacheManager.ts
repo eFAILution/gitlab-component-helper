@@ -4,7 +4,7 @@ import { Logger } from '../../utils/logger';
 import { getPerformanceMonitor } from '../../utils/performanceMonitor';
 import { CachedComponent, PersistentCacheData, VersionLookupComponent } from '../../types/cache';
 import { ComponentSource } from '../../types/api';
-import { reconcileComponentSource } from './sourceReconciliation';
+import { dropRemovedSources, reconcileComponentSource, sameSources } from './sourceReconciliation';
 import { ProjectCache } from './projectCache';
 import { VersionCache } from './versionCache';
 import { GroupCache } from './groupCache';
@@ -54,7 +54,9 @@ export class ComponentCacheManager implements Disposable {
   private components: CachedComponent[] = [];
   private lastRefreshTime = 0;
   private clearedAt = 0;
-  private refreshInProgress = false;
+  /** The sources the last refresh fetched; undefined until one ran or a stored cache said. */
+  private refreshedSources: ComponentSource[] | undefined;
+  private refreshInFlight: Promise<void> | undefined;
   private sourceErrors: Map<string, string> = new Map();
   private readonly eagerRefresh: boolean;
   private loadPromise: Promise<void> | undefined;
@@ -108,6 +110,25 @@ export class ComponentCacheManager implements Disposable {
     return this.loadPromise;
   }
 
+  /**
+   * When `componentSources` no longer matches what the cache was fetched from, wait for the refetch. Otherwise return
+   * without waiting on the network, even when the cache has expired.
+   */
+  public async ensureSourcesCurrent(): Promise<void> {
+    await this.ensureLoaded();
+    if (!this.sourcesChanged()) return;
+    await this.ensureInitialized();
+    if (this.sourcesChanged()) await this.refreshComponents();
+  }
+
+  private configuredSources(): ComponentSource[] {
+    return getRuntime().config.get<ComponentSource[]>('componentSources', []);
+  }
+
+  private sourcesChanged(): boolean {
+    return !this.refreshedSources || !sameSources(this.refreshedSources, this.configuredSources());
+  }
+
   /** Write any pending cache update to storage now. Call on shutdown. */
   public flush(): Promise<void> {
     return this.persistWriter.flush();
@@ -127,9 +148,10 @@ export class ComponentCacheManager implements Disposable {
     const cacheTime = getRuntime().config.get<number>('cacheTime', CONFIG_DEFAULTS.cacheTime) * 1000;
 
     // Check if cache needs refresh
-    if (Date.now() - this.lastRefreshTime > cacheTime && !this.refreshInProgress) {
+    const expired = Date.now() - this.lastRefreshTime > cacheTime || this.sourcesChanged();
+    if (expired && !this.refreshInFlight) {
       this.logger.debug(
-        '[ComponentCache] Cache expired, refreshing components...',
+        '[ComponentCache] Cache expired or sources changed, refreshing components...',
         'ComponentCache'
       );
       this.refreshComponents().catch(error => {
@@ -160,7 +182,7 @@ export class ComponentCacheManager implements Disposable {
     try {
       // Dynamic fetches synthesize `source` as `instance/path`; adopt the configured source's display name (and tag
       // template) so the entry merges into its source group instead of spawning a phantom top-level instance node.
-      const sources = getRuntime().config.get<ComponentSource[]>('componentSources', []);
+      const sources = this.configuredSources();
       component = reconcileComponentSource(component, sources);
 
       // Check if component already exists (avoid duplicates)
@@ -239,43 +261,30 @@ export class ComponentCacheManager implements Disposable {
   }
 
   /**
-   * Refresh all components from configured sources
+   * Refresh all components from configured sources. A call made while a refresh is running waits for that one.
    */
   public async refreshComponents(): Promise<void> {
     await this.ensureLoaded();
-    return this.performanceMonitor.track(
-      'refreshComponents',
-      async () => {
-        return this.refreshComponentsInternal();
-      }
-    );
+    if (this.refreshInFlight) {
+      this.logger.debug('[ComponentCache] Refresh already in progress, waiting for it...', 'ComponentCache');
+      return this.refreshInFlight;
+    }
+    this.refreshInFlight = this.performanceMonitor
+      .track('refreshComponents', () => this.refreshComponentsInternal())
+      .finally(() => {
+        this.refreshInFlight = undefined;
+      });
+    return this.refreshInFlight;
   }
 
   private async refreshComponentsInternal(): Promise<void> {
-    if (this.refreshInProgress) {
-      this.logger.debug(
-        '[ComponentCache] Refresh already in progress, skipping...',
-        'ComponentCache'
-      );
-      return;
-    }
-
-    this.refreshInProgress = true;
     this.logger.debug('[ComponentCache] Starting component refresh...', 'ComponentCache');
 
     // Clear project versions cache on full refresh
     this.versionCache.clearCache();
 
     try{
-      const sources = getRuntime().config.get<
-        Array<{
-          name: string;
-          path: string;
-          gitlabInstance?: string;
-          type?: 'project' | 'group';
-          tagPattern?: string;
-        }>
-      >('componentSources', []);
+      const sources = this.configuredSources();
 
       this.logger.debug(
         `[ComponentCache] Found ${sources.length} configured sources`,
@@ -351,6 +360,7 @@ export class ComponentCacheManager implements Disposable {
 
       this.components = newComponents;
       this.lastRefreshTime = Date.now();
+      this.refreshedSources = sources;
 
       // Save cache to disk after successful refresh
       this.persistComponentState();
@@ -401,8 +411,6 @@ export class ComponentCacheManager implements Disposable {
       this.notifyComponentsChanged();
     } catch (error) {
       this.logger.error(`[ComponentCache] Error during refresh: ${error}`, 'ComponentCache');
-    } finally {
-      this.refreshInProgress = false;
     }
   }
 
@@ -522,13 +530,13 @@ export class ComponentCacheManager implements Disposable {
    * Initialize cache only if needed (smart startup)
    */
   private async initializeCache(): Promise<void> {
-    // First, try to load cache from disk
-    await this.loadCacheFromDisk();
+    // First, try to load cache from disk. Shared, so it can't put the stored list back over a finished refresh.
+    await this.ensureLoaded();
 
     const cacheTime = getRuntime().config.get<number>('cacheTime', CONFIG_DEFAULTS.cacheTime) * 1000;
 
     // If we have components and cache is still valid, don't refresh
-    if (this.components.length > 0 && Date.now() - this.lastRefreshTime < cacheTime) {
+    if (!this.sourcesChanged() && this.components.length > 0 && Date.now() - this.lastRefreshTime < cacheTime) {
       const cacheInfo = this.getCacheInfo();
       this.logger.info(
         `[ComponentCache] Cache is still valid (${this.components.length} components, ${Math.round(
@@ -542,13 +550,13 @@ export class ComponentCacheManager implements Disposable {
     }
 
     if (!this.eagerRefresh) {
-      this.logger.debug('[ComponentCache] Cache is empty or expired; eager refresh is off', 'ComponentCache');
+      this.logger.debug('[ComponentCache] Cache is empty, expired or from other sources; eager refresh is off', 'ComponentCache');
       return;
     }
 
-    // If cache is empty or expired, do initial refresh
+    // If cache is empty, expired or from other sources, do initial refresh
     this.logger.info(
-      '[ComponentCache] Cache is empty or expired, performing initial refresh...',
+      '[ComponentCache] Cache is empty, expired or from other sources, performing initial refresh...',
       'ComponentCache'
     );
     await this.refreshComponents();
@@ -624,8 +632,10 @@ export class ComponentCacheManager implements Disposable {
       }
 
       if (cacheData && cacheData.components && Array.isArray(cacheData.components)) {
-        this.components = mergeComponents(cacheData.components, earlyComponents);
+        const stored = dropRemovedSources(cacheData.components, cacheData.sources ?? [], this.configuredSources());
+        this.components = mergeComponents(stored, earlyComponents);
         this.lastRefreshTime = cacheData.lastRefreshTime || 0;
+        this.refreshedSources = cacheData.sources;
 
         // Restore version cache
         if (cacheData.projectVersionsCache) {
@@ -674,6 +684,7 @@ export class ComponentCacheManager implements Disposable {
       const cacheData: PersistentCacheData = {
         components: this.components,
         lastRefreshTime: this.lastRefreshTime,
+        ...(this.refreshedSources && { sources: this.refreshedSources }),
         projectVersionsCache: this.versionCache.serializeCache(),
         version: CURRENT_CACHE_VERSION,
       };

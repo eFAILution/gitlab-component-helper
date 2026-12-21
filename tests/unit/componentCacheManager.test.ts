@@ -15,6 +15,7 @@ import {
 } from '../../src/services/cache/componentCacheManager';
 import { getComponentService } from '../../src/services/component';
 import { Logger } from '../../src/utils/logger';
+import type { ComponentSource } from '../../src/types/api';
 import type { CachedComponent, PersistentCacheData } from '../../src/types/cache';
 import { installFakeRuntime, restoreRuntime } from './support/fakeRuntime';
 
@@ -29,10 +30,11 @@ const COMPONENT: CachedComponent = {
   url: 'https://gitlab.com/group/shared-ci/deploy@1.2.3',
 };
 
-function storedCache(version: string): PersistentCacheData {
+function storedCache(version: string, sources: ComponentSource[] = []): PersistentCacheData {
   return {
     components: [COMPONENT],
     lastRefreshTime: Date.now(),
+    sources,
     projectVersionsCache: { tags: [['gitlab.com/group/shared-ci', ['1.2.3']]], defaultBranches: [] },
     version,
   };
@@ -125,6 +127,94 @@ suite('ComponentCacheManager storage', () => {
     assert.equal(manager.getCacheInfo().isPersistent, false);
     installFakeRuntime({}, { storage: { ...createDefaultRuntime().storage, persistent: true } });
     assert.equal(manager.getCacheInfo().isPersistent, true);
+    manager.dispose();
+  });
+});
+
+// #332: the stored cache looked fresh after componentSources changed while VS Code was closed.
+suite('ComponentCacheManager with changed componentSources', () => {
+  const SHARED: ComponentSource = { name: 'Shared CI', path: 'group/shared-ci' };
+  const TOOLS: ComponentSource = { name: 'Tools', path: 'group/tools' };
+  const AD_HOC: CachedComponent = { ...COMPONENT, name: 'scan', source: 'gitlab.com/other/scan', sourcePath: 'other/scan' };
+
+  /** A manager over `stored`, whose project fetches are recorded and return one component per source. */
+  async function openManager(configured: ComponentSource[], stored: PersistentCacheData, eagerRefresh = true) {
+    installFakeRuntime({ componentSources: configured }, { storage: createDefaultRuntime().storage });
+    await getRuntime().storage.update(CACHE_KEY_COMPONENTS, stored);
+    const manager = new ComponentCacheManager({ eagerRefresh });
+    const fetched: string[] = [];
+    const { projectCache } = manager as unknown as { projectCache: { fetchComponentsFromProject: unknown } };
+    projectCache.fetchComponentsFromProject = async (gitlabInstance: string, path: string, source: string) => {
+      await new Promise((resolve) => setImmediate(resolve));
+      fetched.push(path);
+      return [{ ...COMPONENT, gitlabInstance, source, sourcePath: path, availableVersions: ['1.2.3'] }];
+    };
+    return { manager, fetched };
+  }
+
+  const sourceNames = async (manager: ComponentCacheManager) =>
+    (await manager.getComponents()).map((component) => component.source);
+
+  teardown(() => restoreRuntime());
+
+  test('refetches at startup when the sources differ from the stored ones', async () => {
+    const { manager, fetched } = await openManager([TOOLS], storedCache(CURRENT_CACHE_VERSION, [SHARED]));
+    await manager.ensureInitialized();
+
+    assert.deepStrictEqual(fetched, ['group/tools']);
+    assert.deepStrictEqual(await sourceNames(manager), ['Tools']);
+    manager.dispose();
+  });
+
+  test('keeps the stored cache when the sources are the same', async () => {
+    const { manager, fetched } = await openManager([{ ...SHARED }], storedCache(CURRENT_CACHE_VERSION, [SHARED]));
+    await manager.ensureSourcesCurrent();
+    await manager.ensureInitialized();
+
+    assert.deepStrictEqual(await sourceNames(manager), ['Shared CI']);
+    assert.deepStrictEqual(fetched, []);
+    manager.dispose();
+  });
+
+  test('refetches once when the stored cache does not say which sources it came from', async () => {
+    const unlabelled = storedCache(CURRENT_CACHE_VERSION);
+    delete unlabelled.sources;
+    const { manager, fetched } = await openManager([TOOLS], unlabelled);
+    await manager.ensureInitialized();
+    await manager.ensureSourcesCurrent();
+
+    assert.deepStrictEqual(fetched, ['group/tools']);
+    manager.dispose();
+  });
+
+  test('drops only the components of removed sources before any refetch', async () => {
+    const kept: CachedComponent = { ...COMPONENT, source: TOOLS.name, sourcePath: TOOLS.path };
+    const stored = { ...storedCache(CURRENT_CACHE_VERSION, [SHARED, TOOLS]), components: [COMPONENT, kept, AD_HOC] };
+    const { manager, fetched } = await openManager([TOOLS], stored, false);
+    await manager.ensureLoaded();
+
+    assert.deepStrictEqual(manager.peekCache().components.map((component) => component.source), [kept.source, AD_HOC.source]);
+    assert.deepStrictEqual(fetched, []);
+    manager.dispose();
+  });
+
+  test('ensureSourcesCurrent waits for a refresh that something else started', async () => {
+    const { manager, fetched } = await openManager([TOOLS], storedCache(CURRENT_CACHE_VERSION, [SHARED]));
+    void manager.getComponents();
+    await manager.ensureSourcesCurrent();
+
+    assert.deepStrictEqual(await sourceNames(manager), ['Tools']);
+    assert.deepStrictEqual(fetched, ['group/tools']);
+    manager.dispose();
+  });
+
+  test('stores the sources it refreshed from', async () => {
+    const { manager } = await openManager([TOOLS], storedCache(CURRENT_CACHE_VERSION, [SHARED]));
+    await manager.ensureInitialized();
+    await manager.flush();
+
+    const saved = await getRuntime().storage.get<PersistentCacheData>(CACHE_KEY_COMPONENTS);
+    assert.deepStrictEqual(saved?.sources, [TOOLS]);
     manager.dispose();
   });
 });
