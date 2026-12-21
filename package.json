@@ -99,18 +99,18 @@
           "type": "array",
           "default": [
             {
-              "name": "GitLab CI Examples",
-              "path": "gitlab-org/gitlab-foss",
-              "gitlabInstance": "gitlab.com"
-            },
-            {
               "name": "OpenTofu Components",
               "path": "components/opentofu",
               "gitlabInstance": "gitlab.com"
             },
             {
-              "name": "Detect Secrets Components",
-              "path": "components/detect-secrets",
+              "name": "Secret Detection Components",
+              "path": "components/secret-detection",
+              "gitlabInstance": "gitlab.com"
+            },
+            {
+              "name": "SAST Components",
+              "path": "components/sast",
               "gitlabInstance": "gitlab.com"
             }
           ],

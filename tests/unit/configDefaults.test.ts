@@ -33,4 +33,12 @@ suite('CONFIG_DEFAULTS', () => {
       assert.deepStrictEqual(value, contributed[key], `default for ${key}`);
     }
   });
+
+  // #331: components/detect-secrets 404s and gitlab-org/gitlab-foss has no templates/, so both loaded nothing.
+  // These three were checked against the gitlab.com API on 2026-12-21: each exists, has templates/ and releases.
+  test('default component sources are real gitlab.com component projects', () => {
+    const paths = CONFIG_DEFAULTS.componentSources.map((source) => source.path);
+    assert.deepStrictEqual(paths, ['components/opentofu', 'components/secret-detection', 'components/sast']);
+    for (const source of CONFIG_DEFAULTS.componentSources) assert.equal(source.gitlabInstance, 'gitlab.com');
+  });
 });
