@@ -1,0 +1,36 @@
+# Decision record for issue #449. How to fill it in: AGENTS.md, "Issues, branches, and records".
+version: '2.0'
+decisions:
+  ADR-449:
+    title: "Beta version bumps only for product changes"
+    date: '2026-12-21'
+    status: accepted
+    context: |-
+      Issue #449. The ci.yml release job ran release-it on every push to beta, whatever the commit type. On
+      2026-12-21 five Dependabot chore merges (#445, #437, #446, #421, #423) made five beta versions, 0.25.0
+      through 0.25.4, with no change to the product.
+    decision: |-
+      Before release-it, the beta release job runs scripts/ci/releasableCommits.ts. It reads the first-parent
+      commits since the last `chore(release):` commit and sets `release=true` only when one is feat, fix, perf,
+      revert, or marked breaking (`type!:` or a `BREAKING CHANGE:` footer). The vsce install, git setup,
+      release-it and artifact upload steps run only when `release` is true. Other commits wait on beta and ship
+      with the next product change. The manual stable Release workflow on main is unchanged.
+    rationale:
+      - "A version number should mean users get something different. Dev tooling and CI bumps don't."
+      - Gating in the workflow leaves the odd/even version plugin and .release-it.beta.json alone.
+      - The rule is a small pure function with unit tests, so it is easy to read and change.
+    alternatives_considered:
+      - name: Use the conventional-changelog recommended bump inside .release-it.beta.json
+        rejected_because: The custom vscode-version plugin overrides the increment, so the two would fight.
+      - name: Path filters on the push trigger
+        rejected_because: Dependency bumps touch package-lock.json, which also changes for real product work.
+    consequences:
+      positive:
+        - Chore-only pushes to beta no longer create beta versions or packages.
+      negative:
+        - "A chore that does change the shipped bundle (for example a bump of a library esbuild bundles) waits for the next feat or fix unless it is titled fix."
+        - A main-to-beta sync merge brings main's release commits onto beta's history only through the merge, so the range check follows first-parent history and ignores them.
+    references:
+      - scripts/ci/releasableCommits.ts
+      - tests/unit/releasableCommits.test.ts
+      - .github/workflows/ci.yml
