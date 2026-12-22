@@ -84,8 +84,11 @@ export function carryOverComponents(
   if (!previousSources?.some(candidate => sourceKey(candidate) === key)) {
     return [];
   }
-  // A group's components are named for the group or for a project path under it.
+  // A group's components are named for the group or for a project under it, unless that is another source's own name.
   const belongs = (component: CachedComponent): boolean =>
-    component.source === source.name || (source.type === 'group' && component.source.startsWith(`${source.name}/`));
+    component.source === source.name ||
+    (source.type === 'group' &&
+      component.source.startsWith(`${source.name}/`) &&
+      !previousSources.some(other => other.name === component.source));
   return previous.filter(component => belongs(component) && !fetched.some(item => sameCoordinates(item, component)));
 }

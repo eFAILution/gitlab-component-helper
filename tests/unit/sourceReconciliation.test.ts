@@ -99,6 +99,12 @@ suite('carryOverComponents', () => {
     assert.deepEqual(carryOverComponents(previous, [], group, [group]).map(component => component.name), ['build', 'x']);
   });
 
+  test('leaves a component to the source that has its exact name', () => {
+    const nested: ComponentSource = { name: 'Grp/ci-lib', path: 'other/ci-lib' };
+    const previous = [entry({ source: 'Grp/ci-lib', name: 'x' }), entry({ source: 'Grp/sub', name: 'y' })];
+    assert.deepEqual(carryOverComponents(previous, [], group, [group, nested]).map(component => component.name), ['y']);
+  });
+
   test('takes only an exact name for a project source', () => {
     const project: ComponentSource = { name: 'Solo', path: 'group/solo' };
     const previous = [entry({ source: 'Solo' }), entry({ source: 'Solo/sub', name: 'x' })];
