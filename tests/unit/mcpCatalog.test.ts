@@ -8,7 +8,7 @@ import * as assert from 'node:assert/strict';
 import type { StoragePort } from '../../src/core/ports';
 import { NetworkError } from '../../src/errors';
 import { getComponentService } from '../../src/services/component/componentService';
-import type { CachedComponent } from '../../src/types/cache';
+import type { CachedComponent, SourceListing } from '../../src/types/cache';
 import { CATALOG_STORAGE_KEY, createCatalogService, FAILED_SOURCE_RETRY_MS, MIN_REFRESH_INTERVAL_MS } from '../../src/mcp/catalog';
 import {
   componentKey,
@@ -44,7 +44,7 @@ interface FakeDiscovery extends CatalogDiscovery {
 }
 
 function fakeDiscovery(options: {
-  listings?: Record<string, CachedComponent[] | Error>;
+  listings?: Record<string, CachedComponent[] | SourceListing | Error>;
   versions?: Record<string, string[]>;
   delayMs?: number;
 } = {}): FakeDiscovery {
@@ -60,7 +60,7 @@ function fakeDiscovery(options: {
       if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
       const listing = options.listings?.[source.path] ?? [];
       if (listing instanceof Error) throw listing;
-      return listing;
+      return Array.isArray(listing) ? { components: listing } : listing;
     },
     versions: async (item) => {
       fake.versionCalls++;
@@ -158,6 +158,25 @@ suite('MCP catalog discovery', () => {
       { source: 'g/auth', host: 'gitlab.com', kind: 'auth', statusCode: 401 },
       { source: 'g/gone', host: 'gitlab.com', kind: 'not-found', statusCode: 404 },
     ]);
+    assert.ok(!JSON.stringify(result).includes(BODY));
+  });
+
+  test('a partly read group keeps its components and is also reported, with counts and no response text', async () => {
+    const discovery = fakeDiscovery({
+      listings: {
+        'g/grp': {
+          components: [component('build', 'g/grp/p')],
+          incomplete: { error: new NetworkError(`HTTP 429: ${BODY}`, { statusCode: 429 }), failedProjects: 3, totalProjects: 120 },
+        },
+      },
+    });
+    const result = await listCatalog(readSources([{ path: 'g/grp', type: 'group', name: 'Grp' }]), discovery, 5);
+    assert.deepStrictEqual(result.entries.map((entry) => entry.name), ['build']);
+    assert.equal(result.failures.length, 1);
+    assert.equal(result.failures[0].source, 'Grp');
+    assert.equal(result.failures[0].partial, true);
+    assert.equal(result.failures[0].failedProjects, 3);
+    assert.equal(result.failures[0].totalProjects, 120);
     assert.ok(!JSON.stringify(result).includes(BODY));
   });
 
@@ -282,6 +301,36 @@ suite('MCP catalog snapshot', () => {
     clock += 1;
     const again = await catalog.load({ refresh: true });
     assert.deepStrictEqual(again.entries.map((entry) => entry.name), ['build']);
+  });
+
+  test('a partly read group is not stored, relists after five minutes, and keeps earlier entries', async () => {
+    const storage = memoryStorage();
+    const lists: Record<string, CachedComponent[] | SourceListing | Error> = {
+      'g/a': [component('build', 'g/a/p'), component('lint', 'g/a/p')],
+    };
+    const discovery = fakeDiscovery({ listings: lists });
+    const catalog = service(discovery, { storage, sources: () => [{ path: 'g/a', name: 'A', type: 'group' }] });
+    await catalog.load();
+    assert.ok(storage.data.has(CATALOG_STORAGE_KEY));
+    storage.data.clear();
+
+    lists['g/a'] = {
+      components: [component('build', 'g/a/p')],
+      incomplete: { error: new NetworkError('HTTP 429', { statusCode: 429 }), failedProjects: 1, totalProjects: 2 },
+    };
+    clock += HOUR_MS + 1;
+    const partial = await catalog.load();
+    assert.equal(partial.failures.length, 1);
+    assert.equal(partial.failures[0].failedProjects, 1);
+    assert.deepStrictEqual(partial.entries.map((entry) => entry.name), ['build', 'lint']);
+    assert.equal(storage.data.has(CATALOG_STORAGE_KEY), false);
+
+    clock += FAILED_SOURCE_RETRY_MS - 1;
+    await catalog.load();
+    assert.equal(discovery.listed.length, 2);
+    clock += 2;
+    await catalog.load();
+    assert.equal(discovery.listed.length, 3);
   });
 
   test('a failed re-list falls back to the stored snapshot after a restart, and keeps entries of sources that listed', async () => {

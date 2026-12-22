@@ -99,4 +99,6 @@ export interface ParsedCatalogData {
   components: ParsedCatalogComponent[];
   /** YAML fragment files (no `spec` section) that contribute reusable anchors. */
   fragments?: GitLabYamlFragment[];
+  /** First request that failed while reading templates (not 403/404). Components may be missing. */
+  readError?: unknown;
 }

@@ -11,6 +11,7 @@ import type { GitLabTreeItem } from '../../types/api';
 import type { ParsedCatalogComponent } from '../../types/gitlab-catalog';
 import type { ComponentParameter } from '../../types/git-component';
 import { GitLabSpecParser } from '../../parsers/specParser';
+import { extractStatusCode } from '../../errors';
 import { fetchReadme, firstParagraph, readmeDirForTemplate } from './readmeDescription';
 
 /**
@@ -96,16 +97,32 @@ export interface CatalogHttpClient {
 }
 
 /**
+ * Whether a failed read is a lasting "nothing to read here" answer rather than a failure worth reporting: a project
+ * without `templates/`, an empty repo, or one the token can't read answers 404 or 403 every time.
+ */
+function isPermanentReadError(error: unknown): boolean {
+  const status = extractStatusCode(error);
+  return status === 403 || status === 404;
+}
+
+/** Pass a failed request to `onReadError` unless the answer is a lasting 403/404. */
+function reportReadError(error: unknown, onReadError?: (error: unknown) => void): void {
+  if (!isPermanentReadError(error)) onReadError?.(error);
+}
+
+/**
  * Fetch the YAML template files for a project, scanning `templates/` plus one nested directory level.
  *
  * Every page of each tree listing is read: GitLab returns 20 entries per page by default.
- * Subdirectory contents that fail to fetch degrade to an empty list so one bad folder doesn't sink the scan.
+ * A listing that fails to fetch degrades to an empty list so one bad folder doesn't sink the scan, but the failure is
+ * passed to `onReadError` so the caller knows the result may be incomplete (403 and 404 are not reported).
  *
  * @param http        HTTP client used for the tree requests.
  * @param apiBaseUrl  GitLab API v4 base, e.g. `https://gitlab.com/api/v4`.
  * @param projectPath URL-path of the project, e.g. `group/project`.
  * @param ref         Git ref to read the tree at.
  * @param fetchOptions Optional request headers (e.g. a `PRIVATE-TOKEN`).
+ * @param onReadError Called with the error for each tree request that fails (except 403 and 404).
  * @returns The YAML blob entries from the top level and each immediate subdirectory.
  */
 export async function fetchAllTemplateFiles(
@@ -114,11 +131,15 @@ export async function fetchAllTemplateFiles(
   projectPath: string,
   ref: string,
   fetchOptions?: { headers?: Record<string, string> },
+  onReadError?: (error: unknown) => void,
 ): Promise<GitLabTreeItem[]> {
   const treeUrl = `${apiBaseUrl}/projects/${encodeURIComponent(projectPath)}/repository/tree?path=templates&ref=${ref}`;
   const topLevel = await http
     .fetchAllPages<GitLabTreeItem>(treeUrl, fetchOptions)
-    .catch((): GitLabTreeItem[] => []);
+    .catch((error: unknown): GitLabTreeItem[] => {
+      reportReadError(error, onReadError);
+      return [];
+    });
 
   const yamlFiles: GitLabTreeItem[] = filterYamlBlobs(topLevel);
 
@@ -127,7 +148,10 @@ export async function fetchAllTemplateFiles(
     const subdirUrl = `${apiBaseUrl}/projects/${encodeURIComponent(projectPath)}/repository/tree?path=${encodeURIComponent('templates/' + subdir.name)}&ref=${ref}`;
     const subdirContents = await http
       .fetchAllPages<GitLabTreeItem>(subdirUrl, fetchOptions)
-      .catch((): GitLabTreeItem[] => []);
+      .catch((error: unknown): GitLabTreeItem[] => {
+        reportReadError(error, onReadError);
+        return [];
+      });
     yamlFiles.push(...filterYamlBlobs(subdirContents));
   }
 
@@ -139,7 +163,7 @@ export async function fetchAllTemplateFiles(
  *
  * A file is dropped (no component emitted) when any of these hold:
  *  - its path isn't a recognised component layout (`deriveComponentName` returns `null`),
- *  - its content can't be fetched,
+ *  - its content can't be fetched (reported to `onReadError`, except 403 and 404),
  *  - its content has no valid `spec:` section (`isValidComponent` is false).
  *
  * @param http        HTTP client used for the raw-file requests.
@@ -149,6 +173,8 @@ export async function fetchAllTemplateFiles(
  * @param ref         Git ref to read each file at; also becomes each component's `latest_version`.
  * @param batchSize   Concurrency for the per-file fetch.
  * @param fetchOptions Optional request headers.
+ * @param onReadError Called with the error when a raw-file request fails (except 403 and 404). A template that
+ *                    fetched but doesn't parse is not a read error.
  * @returns One `ParsedCatalogComponent` per surviving file.
  */
 export async function buildCatalogComponents(
@@ -159,6 +185,7 @@ export async function buildCatalogComponents(
   ref: string,
   batchSize: number,
   fetchOptions?: { headers?: Record<string, string> },
+  onReadError?: (error: unknown) => void,
 ): Promise<ParsedCatalogComponent[]> {
   const results = await http.processBatch(
     [...yamlFiles],
@@ -168,9 +195,16 @@ export async function buildCatalogComponents(
 
       const relativePath = file.path.slice('templates/'.length);
 
+      const contentUrl = `${apiBaseUrl}/projects/${projectId}/repository/files/${encodeURIComponent('templates/' + relativePath)}/raw?ref=${ref}`;
+      let content: string;
       try {
-        const contentUrl = `${apiBaseUrl}/projects/${projectId}/repository/files/${encodeURIComponent('templates/' + relativePath)}/raw?ref=${ref}`;
-        const content = await http.fetchText(contentUrl, fetchOptions);
+        content = await http.fetchText(contentUrl, fetchOptions);
+      } catch (error) {
+        reportReadError(error, onReadError);
+        return null;
+      }
+
+      try {
         const parsedSpec = GitLabSpecParser.parse(content, relativePath);
         if (!parsedSpec.isValidComponent) return null;
 
@@ -189,7 +223,7 @@ export async function buildCatalogComponents(
           templatePath: file.path,
         };
       } catch {
-        // Couldn't fetch or parse the template — drop just this one (don't abort the whole catalog).
+        // Couldn't parse the template: drop just this one (don't abort the whole catalog).
         return null;
       }
     },

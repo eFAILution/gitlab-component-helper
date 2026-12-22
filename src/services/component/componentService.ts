@@ -195,6 +195,10 @@ export class ComponentService implements ComponentSource {
     return this.httpClient.fetchJson<T>(url, options);
   }
 
+  public async fetchAllPages<T = unknown>(url: string, options?: { headers?: Record<string, string> }): Promise<T[]> {
+    return this.httpClient.fetchAllPages<T>(url, options);
+  }
+
   private async fetchText(url: string): Promise<string> {
     return this.httpClient.fetchText(url);
   }

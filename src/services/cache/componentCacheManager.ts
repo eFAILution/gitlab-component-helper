@@ -321,12 +321,24 @@ export class ComponentCacheManager implements Disposable {
               'ComponentCache'
             );
 
-            const fetched =
+            const listing =
               sourceType === 'group'
                 ? // Fetch all projects from the group and then get components from each
                   await this.groupCache.fetchComponentsFromGroup(gitlabInstance, source.path, source.name)
                 : // Original project-based fetching
                   await this.projectCache.fetchComponentsFromProject(gitlabInstance, source.path, source.name);
+
+            const fetched = listing.components;
+            if (listing.incomplete) {
+              const reason = listing.incomplete.error instanceof Error ? listing.incomplete.error.message : String(listing.incomplete.error);
+              const { failedProjects, totalProjects } = listing.incomplete;
+              this.sourceErrors.set(
+                source.name,
+                failedProjects !== undefined && totalProjects !== undefined
+                  ? `${failedProjects} of ${totalProjects} projects could not be read: ${reason}`
+                  : `Some components could not be read: ${reason}`
+              );
+            }
 
             // For a tag-per-component monorepo source, stamp its tag-version template onto each component so version
             // discovery can scope tags to the component. Absent template = ordinary single-component repo.

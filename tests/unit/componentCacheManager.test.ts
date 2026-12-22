@@ -16,7 +16,7 @@ import {
 import { getComponentService } from '../../src/services/component';
 import { Logger } from '../../src/utils/logger';
 import type { ComponentSource } from '../../src/types/api';
-import type { CachedComponent, PersistentCacheData } from '../../src/types/cache';
+import type { CachedComponent, PersistentCacheData, SourceListing } from '../../src/types/cache';
 import { installFakeRuntime, restoreRuntime } from './support/fakeRuntime';
 
 const COMPONENT: CachedComponent = {
@@ -148,7 +148,7 @@ suite('ComponentCacheManager with changed componentSources', () => {
     projectCache.fetchComponentsFromProject = async (gitlabInstance: string, path: string, source: string) => {
       await new Promise((resolve) => setImmediate(resolve));
       fetched.push(path);
-      return [{ ...COMPONENT, gitlabInstance, source, sourcePath: path, availableVersions: ['1.2.3'] }];
+      return { components: [{ ...COMPONENT, gitlabInstance, source, sourcePath: path, availableVersions: ['1.2.3'] }] };
     };
     return { manager, fetched, settings };
   }
@@ -270,5 +270,58 @@ suite('services under plain Node', () => {
     assert.equal(manager.getCacheInfo().size, 0);
     assert.deepStrictEqual(await service.getTokenInstances(), []);
     assert.deepStrictEqual(requests, []);
+  });
+});
+
+// #428: a group with unreadable projects loaded only part of its components, with no sign of it.
+suite('ComponentCacheManager with partly read sources', () => {
+  const GROUP: ComponentSource = { name: 'Grp', path: 'group/all', type: 'group' };
+  const PROJECT: ComponentSource = { name: 'Solo', path: 'group/solo' };
+
+  function openManager(configured: ComponentSource[], listings: Record<string, SourceListing>) {
+    installFakeRuntime({ componentSources: configured }, { storage: createDefaultRuntime().storage });
+    const manager = new ComponentCacheManager({ eagerRefresh: false });
+    const caches = manager as unknown as {
+      groupCache: { fetchComponentsFromGroup: unknown };
+      projectCache: { fetchComponentsFromProject: unknown };
+    };
+    const answer = async (_instance: string, path: string): Promise<SourceListing> => listings[path];
+    caches.groupCache.fetchComponentsFromGroup = answer;
+    caches.projectCache.fetchComponentsFromProject = answer;
+    return manager;
+  }
+
+  teardown(() => restoreRuntime());
+
+  test('keeps the components of a partly read group and records how many projects failed', async () => {
+    const manager = openManager([GROUP], {
+      'group/all': {
+        components: [{ ...COMPONENT, source: 'Grp', sourcePath: 'group/all/a', availableVersions: ['1.2.3'] }],
+        incomplete: { error: new Error('HTTP 429: slow down'), failedProjects: 3, totalProjects: 120 },
+      },
+    });
+    await manager.refreshComponents();
+
+    assert.deepStrictEqual((await manager.getComponents()).map((component) => component.sourcePath), ['group/all/a']);
+    assert.equal(manager.getSourceErrors().get('Grp'), '3 of 120 projects could not be read: HTTP 429: slow down');
+    manager.dispose();
+  });
+
+  test('records a partly read project source', async () => {
+    const manager = openManager([PROJECT], {
+      'group/solo': { components: [{ ...COMPONENT, availableVersions: ['1.2.3'] }], incomplete: { error: new Error('HTTP 429') } },
+    });
+    await manager.refreshComponents();
+
+        assert.equal(manager.getSourceErrors().get('Solo'), 'Some components could not be read: HTTP 429');
+    manager.dispose();
+  });
+
+  test('records no error for a fully read source', async () => {
+    const manager = openManager([PROJECT], { 'group/solo': { components: [{ ...COMPONENT, availableVersions: ['1.2.3'] }] } });
+    await manager.refreshComponents();
+
+    assert.equal(manager.getSourceErrors().size, 0);
+    manager.dispose();
   });
 });

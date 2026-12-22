@@ -390,3 +390,89 @@ suite('catalog pipeline — multiple subdirectories', () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// A bad folder or file must not sink the scan, but the caller has to learn that the listing may be incomplete.
+// ---------------------------------------------------------------------------
+suite('catalog pipeline — read errors', () => {
+  /** The mock above, except that the given URLs fail with an HTTP status. */
+  function withFailures(inner: MockHttpClient, failing: Record<string, number>): CatalogHttpClient {
+    const fail = (url: string): void => {
+      if (url in failing) throw Object.assign(new Error(`HTTP ${failing[url]}`), { statusCode: failing[url] });
+    };
+    return {
+      fetchJson: inner.fetchJson.bind(inner),
+      fetchAllPages: async <T>(url: string) => {
+        fail(url);
+        return inner.fetchAllPages<T>(url);
+      },
+      fetchText: async (url: string) => {
+        fail(url);
+        return inner.fetchText(url);
+      },
+      processBatch: inner.processBatch.bind(inner),
+    };
+  }
+
+  const tree = {
+    [treeUrl('templates')]: [makeTemplateItem('deploy.yml'), makeTreeItem('sub', 'tree', 'templates')],
+    [treeUrl('templates/sub')]: [makeTemplateItem('sub/template.yml')],
+    [rawUrl('templates/deploy.yml')]: TEMPLATE_DEPLOY,
+    [rawUrl('templates/sub/template.yml')]: TEMPLATE_LINT,
+  };
+
+  async function run(failing: Record<string, number>, extra: Record<string, unknown> = {}) {
+    const http = withFailures(new MockHttpClient({ ...tree, ...extra }), failing);
+    const errors: unknown[] = [];
+    const onReadError = (error: unknown): void => {
+      errors.push(error);
+    };
+    const yamlFiles = await fetchAllTemplateFiles(http, API, PROJECT, REF, undefined, onReadError);
+    const components = await buildCatalogComponents(http, API, PROJECT_ID, yamlFiles, REF, 5, undefined, onReadError);
+    return { errors, names: components.map((c) => c.name).sort() };
+  }
+
+  test('a 429 on a tree listing is reported and the other folders still come back', async () => {
+    const { errors, names } = await run({ [treeUrl('templates/sub')]: 429 });
+    assert.equal(errors.length, 1);
+    assert.equal((errors[0] as { statusCode: number }).statusCode, 429);
+    assert.deepStrictEqual(names, ['deploy']);
+  });
+
+  test('a 429 on a raw file is reported and the other templates still come back', async () => {
+    const { errors, names } = await run({ [rawUrl('templates/deploy.yml')]: 429 });
+    assert.equal(errors.length, 1);
+    assert.deepStrictEqual(names, ['sub']);
+  });
+
+  test('401, 408 and 500 are reported too', async () => {
+    for (const status of [401, 408, 500]) {
+      const { errors } = await run({ [treeUrl('templates/sub')]: status });
+      assert.equal(errors.length, 1, `status ${status}`);
+    }
+  });
+
+  test('403 and 404 are not reported', async () => {
+    for (const status of [403, 404]) {
+      const { errors, names } = await run({ [treeUrl('templates/sub')]: status, [rawUrl('templates/deploy.yml')]: status });
+      assert.deepStrictEqual(errors, [], `status ${status}`);
+      assert.deepStrictEqual(names, []);
+    }
+  });
+
+  test('a template that fetched but does not parse is not a read error', async () => {
+    const { errors, names } = await run({}, { [rawUrl('templates/deploy.yml')]: TEMPLATE_NO_SPEC });
+    assert.deepStrictEqual(errors, []);
+    assert.deepStrictEqual(names, ['sub']);
+  });
+
+  test('a README that fails to fetch is not a read error', async () => {
+    const noDescription = 'spec:\n  inputs:\n    stage:\n      default: "x"\n---\njob:\n  script:\n    - echo\n';
+    const { errors, names } = await run(
+      { [rawUrl('templates/README.md')]: 500, [rawUrl('README.md')]: 500 },
+      { [rawUrl('templates/deploy.yml')]: noDescription },
+    );
+    assert.deepStrictEqual(errors, []);
+    assert.deepStrictEqual(names, ['deploy', 'sub']);
+  });
+});
