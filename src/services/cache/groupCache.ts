@@ -1,6 +1,7 @@
 import { getComponentService } from '../component';
 import { Logger } from '../../utils/logger';
-import { CachedComponent } from '../../types/cache';
+import { CachedComponent, SourceListing } from '../../types/cache';
+import { extractStatusCode } from '../../errors';
 import type { GitLabGroupProject } from '../../types/api';
 import { ProjectCache } from './projectCache';
 
@@ -27,13 +28,13 @@ export class GroupCache {
    * @param gitlabInstance GitLab instance hostname
    * @param groupPath Group path (e.g., 'my-group' or 'my-group/subgroup')
    * @param sourceName Display name for this source
-   * @returns Array of cached components from all projects in the group
+   * @returns The components from all projects in the group, marked `incomplete` when some projects could not be read
    */
   async fetchComponentsFromGroup(
     gitlabInstance: string,
     groupPath: string,
     sourceName: string
-  ): Promise<CachedComponent[]> {
+  ): Promise<SourceListing> {
     this.logger.info(
       `[GroupCache] Fetching projects from group: ${gitlabInstance}/${groupPath}`,
       'GroupCache'
@@ -49,7 +50,7 @@ export class GroupCache {
 
       if (groupProjects.length === 0) {
         this.logger.info(`[GroupCache] No projects found in group ${groupPath}`, 'GroupCache');
-        return [];
+        return { components: [] };
       }
 
       // Fetch components from each project in parallel (with concurrency control)
@@ -62,6 +63,8 @@ export class GroupCache {
       const batchSize = 5;
       const allComponents: CachedComponent[] = [];
       let projectsWithComponents = 0;
+      let failedProjects = 0;
+      let firstError: { error: unknown } | undefined;
 
       for (let i = 0; i < groupProjects.length; i += batchSize) {
         const batch = groupProjects.slice(i, i + batchSize);
@@ -80,32 +83,34 @@ export class GroupCache {
             );
 
             // Try to fetch components from this project using ProjectCache
-            const components = await this.projectCache.fetchComponentsFromProject(
+            const listing = await this.projectCache.fetchComponentsFromProject(
               gitlabInstance,
               project.path_with_namespace,
               `${sourceName}/${project.name}`
             );
 
-            if (components.length > 0) {
+            if (listing.components.length > 0) {
               this.logger.info(
-                `[GroupCache] ✓ Found ${components.length} components in ${project.path_with_namespace}`,
+                `[GroupCache] ✓ Found ${listing.components.length} components in ${project.path_with_namespace}`,
                 'GroupCache'
               );
-              return { project, components };
             } else {
               this.logger.debug(
                 `[GroupCache] - No components in ${project.path_with_namespace}`,
                 'GroupCache'
               );
-              return { project, components: [] };
             }
+            return { project, components: listing.components, failure: listing.incomplete };
           } catch (error) {
             // Log but don't fail the whole group if one project fails
             this.logger.error(
               `[GroupCache] ✗ Error checking ${project.path_with_namespace}: ${error}`,
               'GroupCache'
             );
-            return { project, components: [] };
+            // 403 and 404 always answer the same for this project, so it isn't a failure to retry.
+            const status = extractStatusCode(error);
+            const permanent = status === 403 || status === 404;
+            return { project, components: [] as CachedComponent[], failure: permanent ? undefined : { error } };
           }
         });
 
@@ -114,11 +119,19 @@ export class GroupCache {
 
         // Add successful components to the total
         for (const result of batchResults) {
-          if (result.status === 'fulfilled' && result.value.components.length > 0) {
-            allComponents.push(...result.value.components);
-            projectsWithComponents++;
-          } else if (result.status === 'rejected') {
+          if (result.status === 'fulfilled') {
+            if (result.value.components.length > 0) {
+              allComponents.push(...result.value.components);
+              projectsWithComponents++;
+            }
+            if (result.value.failure) {
+              failedProjects++;
+              firstError ??= { error: result.value.failure.error };
+            }
+          } else {
             this.logger.warn(`[GroupCache] Project check failed: ${result.reason}`, 'GroupCache');
+            failedProjects++;
+            firstError ??= { error: result.reason };
           }
         }
       }
@@ -134,7 +147,17 @@ export class GroupCache {
         'GroupCache'
       );
 
-      return allComponents;
+      if (firstError) {
+        this.logger.warn(
+          `[GroupCache] ${failedProjects} of ${groupProjects.length} projects could not be read in group ${groupPath}`,
+          'GroupCache'
+        );
+        return {
+          components: allComponents,
+          incomplete: { error: firstError.error, failedProjects, totalProjects: groupProjects.length },
+        };
+      }
+      return { components: allComponents };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       this.logger.error(
@@ -150,7 +173,7 @@ export class GroupCache {
    *
    * @param gitlabInstance GitLab instance hostname
    * @param groupPath Group path
-   * @returns Array of project objects from GitLab API
+   * @returns Array of project objects from GitLab API (all pages)
    */
   async fetchGroupProjects(gitlabInstance: string, groupPath: string): Promise<GitLabGroupProject[]> {
     const componentService = getComponentService();
@@ -159,7 +182,7 @@ export class GroupCache {
       // Use GitLab Groups API to get all projects in the group
       const groupApiUrl = `https://${gitlabInstance}/api/v4/groups/${encodeURIComponent(
         groupPath
-      )}/projects?per_page=100&include_subgroups=true`;
+      )}/projects?include_subgroups=true`;
 
       this.logger.info(`[GroupCache] Fetching group projects from: ${groupApiUrl}`, 'GroupCache');
 
@@ -172,8 +195,8 @@ export class GroupCache {
         'GroupCache'
       );
 
-      // Use the fetchJson method with authentication options
-      const projects = await componentService.fetchJson<GitLabGroupProject[]>(groupApiUrl, fetchOptions);
+      // Read every page, not just the first 100 projects
+      const projects = await componentService.fetchAllPages<GitLabGroupProject>(groupApiUrl, fetchOptions);
 
       this.logger.info(
         `[GroupCache] Found ${projects.length} total projects in group ${groupPath}`,

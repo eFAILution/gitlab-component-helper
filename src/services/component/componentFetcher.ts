@@ -386,13 +386,30 @@ export class ComponentFetcher {
       }
       this.logger.debug(`Found project: ${projectInfo.name} (ID: ${projectInfo.id}), using ref: ${ref}`);
 
-      const yamlFiles = await fetchAllTemplateFiles(this.httpClient, apiBaseUrl, projectPath, ref, fetchOptions);
+      // A failed read leaves the listing incomplete; remember the first one and keep such a result out of the cache.
+      let readError: unknown;
+      const onReadError = (error: unknown): void => {
+        readError ??= error;
+      };
+
+      const yamlFiles = await fetchAllTemplateFiles(
+        this.httpClient,
+        apiBaseUrl,
+        projectPath,
+        ref,
+        fetchOptions,
+        onReadError
+      );
       this.logger.debug(`Found ${yamlFiles.length} YAML template files`);
 
       if (yamlFiles.length === 0) {
         this.logger.info(`No YAML templates found in ${projectPath}`);
-        const catalogData = { components: [] };
-        this.catalogCache.set(cacheKey, catalogData);
+        const catalogData: ParsedCatalogData = { components: [] };
+        if (readError === undefined) {
+          this.catalogCache.set(cacheKey, catalogData);
+        } else {
+          catalogData.readError = readError;
+        }
         return catalogData;
       }
 
@@ -405,15 +422,20 @@ export class ComponentFetcher {
         yamlFiles,
         ref,
         batchSize,
-        fetchOptions
+        fetchOptions,
+        onReadError
       );
       this.logger.debug(
         `[ComponentFetcher] ${components.length} of ${yamlFiles.length} templates are valid components`
       );
 
-      const catalogData = { components };
-      // Cache the result
-      this.catalogCache.set(cacheKey, catalogData);
+      const catalogData: ParsedCatalogData = { components };
+      if (readError === undefined) {
+        this.catalogCache.set(cacheKey, catalogData);
+      } else {
+        catalogData.readError = readError;
+        this.logger.warn(`Not caching catalog data for ${projectPath}: a request failed while reading it`);
+      }
       this.logger.info(`Successfully processed ${components.length} components`);
       this.logger.logPerformance('fetchCatalogData (fresh)', Date.now() - startTime, {
         componentCount: components.length,

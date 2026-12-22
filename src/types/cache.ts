@@ -112,6 +112,15 @@ export interface CachedComponent {
 }
 
 /**
+ * What listing a source returned. `incomplete` is set when part of the source could not be read (a rate limit, a
+ * timeout), so components may be missing. For a group, the counts say how many projects failed.
+ */
+export interface SourceListing {
+  components: CachedComponent[];
+  incomplete?: { error: unknown; failedProjects?: number; totalProjects?: number };
+}
+
+/**
  * The subset of {@link CachedComponent} a version lookup actually needs: the project coordinates to query, the
  * current ref to fall back on, and the monorepo template used to scope the returned tags.
  *

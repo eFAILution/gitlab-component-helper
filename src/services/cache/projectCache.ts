@@ -1,6 +1,6 @@
 import { getComponentService } from '../component';
 import { Logger } from '../../utils/logger';
-import { CachedComponent } from '../../types/cache';
+import { CachedComponent, SourceListing } from '../../types/cache';
 import { SOURCE_COMPONENTS_PREFIX } from '../../constants/cache';
 
 /**
@@ -20,13 +20,13 @@ export class ProjectCache {
    * @param gitlabInstance GitLab instance hostname
    * @param projectPath Full project path (e.g., 'group/project')
    * @param sourceName Display name for this source
-   * @returns Array of cached components
+   * @returns The components, marked `incomplete` when a request failed while reading the project
    */
   async fetchComponentsFromProject(
     gitlabInstance: string,
     projectPath: string,
     sourceName: string
-  ): Promise<CachedComponent[]> {
+  ): Promise<SourceListing> {
     const componentService = getComponentService();
 
     try {
@@ -71,10 +71,12 @@ export class ProjectCache {
           `[ProjectCache] Processed ${sourceComponents.length} components from ${sourceName}`,
           'ProjectCache'
         );
-        return sourceComponents;
+        return catalogData.readError === undefined
+          ? { components: sourceComponents }
+          : { components: sourceComponents, incomplete: { error: catalogData.readError } };
       } else {
         this.logger.info(`[ProjectCache] No components found in ${sourceName}`, 'ProjectCache');
-        return [];
+        return { components: [] };
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
