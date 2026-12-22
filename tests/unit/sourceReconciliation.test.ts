@@ -6,7 +6,7 @@
  */
 
 import * as assert from 'node:assert/strict';
-import { reconcileComponentSource } from '../../src/services/cache/sourceReconciliation';
+import { carryOverComponents, reconcileComponentSource } from '../../src/services/cache/sourceReconciliation';
 import { CachedComponent } from '../../src/types/cache';
 import { ComponentSource } from '../../src/types/api';
 
@@ -74,5 +74,40 @@ suite('reconcileComponentSource', () => {
       { name: configuredSource.name, path: configuredSource.path },
     ]);
     assert.equal(result.source, 'yulife-devops-shared-config');
+  });
+});
+
+suite('carryOverComponents', () => {
+  const group: ComponentSource = { name: 'Grp', path: 'group/all', type: 'group' };
+  const entry = (overrides: Partial<CachedComponent>): CachedComponent =>
+    dynamicComponent({ source: 'Grp', sourcePath: 'group/all/a', name: 'build', version: '1.0.0', ...overrides });
+
+  test('returns the previous components of the source that the new listing lacks', () => {
+    const previous = [entry({ name: 'build' }), entry({ name: 'lint' })];
+    const result = carryOverComponents(previous, [entry({ name: 'build' })], group, [group]);
+    assert.deepEqual(result.map(component => component.name), ['lint']);
+  });
+
+  test('matches on instance, path and name and ignores the version', () => {
+    const previous = [entry({ version: '1.0.0' }), entry({ gitlabInstance: 'other.example', version: '1.0.0' })];
+    const result = carryOverComponents(previous, [entry({ version: '2.0.0' })], group, [group]);
+    assert.deepEqual(result.map(component => component.gitlabInstance), ['other.example']);
+  });
+
+  test('takes components named for the source or under it, for a group', () => {
+    const previous = [entry({ source: 'Grp' }), entry({ source: 'Grp/sub', name: 'x' }), entry({ source: 'Grpx', name: 'y' }), entry({ source: 'Other', name: 'z' })];
+    assert.deepEqual(carryOverComponents(previous, [], group, [group]).map(component => component.name), ['build', 'x']);
+  });
+
+  test('takes only an exact name for a project source', () => {
+    const project: ComponentSource = { name: 'Solo', path: 'group/solo' };
+    const previous = [entry({ source: 'Solo' }), entry({ source: 'Solo/sub', name: 'x' })];
+    assert.deepEqual(carryOverComponents(previous, [], project, [project]).map(component => component.name), ['build']);
+  });
+
+  test('returns nothing when the source was not in the previous refresh unchanged', () => {
+    const previous = [entry({})];
+    assert.deepEqual(carryOverComponents(previous, [], group, []), []);
+    assert.deepEqual(carryOverComponents(previous, [], group, [{ ...group, tagPattern: '{name}-{version}' }]), []);
   });
 });

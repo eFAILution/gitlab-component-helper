@@ -32,12 +32,16 @@ export interface BrowserSource {
   projects: BrowserProject[];
 }
 
-/** A source that failed to load, with the host's plain-language read of why. */
+/**
+ * A source that failed to load, or loaded only in part, with the host's plain-language read of why. `partial` is set
+ * when the browser still has components for the source, which may be incomplete or out of date.
+ */
 export interface FailedSource {
   source: string;
   summary: string;
   raw: string;
   isAuth: boolean;
+  partial?: true;
 }
 
 /** What the browser should show. Sent whole each time, so the client patches its tree rather than reloading it. */

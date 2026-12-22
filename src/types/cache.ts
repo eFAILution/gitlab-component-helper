@@ -152,4 +152,8 @@ export interface PersistentCacheData {
   /** Serialized version caches. A bare `Array<[key, tags]>` is also accepted on read (no default branches). */
   projectVersionsCache: VersionCacheSnapshot | Array<[string, string[]]>;
   version: string;
+  /** Error message by source name from the last refresh. Absent when it had none, and in older caches. */
+  sourceErrors?: Record<string, string>;
+  /** The last refresh should be retried soon: it had errors and none of them was an auth error. */
+  retrySoon?: boolean;
 }

@@ -35,17 +35,22 @@ export function classifySourceError(rawError: string): { isAuth: boolean; summar
 /**
  * Turn the cache's per-source errors into rows for the browser.
  *
- * Only sources that loaded no components get a row: one that failed but still has cached components keeps showing them.
+ * Every error gets a row. One whose source still has components is marked `partial`: some may be missing, or kept from an
+ * earlier load.
  *
  * @param errors             Error message by source name, as the cache manager stores them.
- * @param sourcesWithContent Names of the sources that have components to show.
- * @returns                  One entry per failed, empty source, in the order given.
+ * @param sourcesWithContent Names of the groups that have components to show. A group is named for the part of a
+ *                           component's `source` before the first `/`, so a source name is compared the same way.
+ * @returns                  One entry per error, in the order given.
  */
 export function failedSourcesOf(
   errors: Readonly<Record<string, string>>,
   sourcesWithContent: ReadonlySet<string>,
 ): FailedSource[] {
-  return Object.entries(errors)
-    .filter(([source]) => !sourcesWithContent.has(source))
-    .map(([source, raw]) => ({ source, raw, ...classifySourceError(raw) }));
+  return Object.entries(errors).map(([source, raw]) => ({
+    source,
+    raw,
+    ...classifySourceError(raw),
+    ...(sourcesWithContent.has(source.split('/')[0]) ? { partial: true as const } : {}),
+  }));
 }
