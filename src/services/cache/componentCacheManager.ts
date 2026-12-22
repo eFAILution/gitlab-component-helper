@@ -4,7 +4,8 @@ import { Logger } from '../../utils/logger';
 import { getPerformanceMonitor } from '../../utils/performanceMonitor';
 import { CachedComponent, PersistentCacheData, VersionLookupComponent } from '../../types/cache';
 import { ComponentSource } from '../../types/api';
-import { dropRemovedSources, reconcileComponentSource, sameSources } from './sourceReconciliation';
+import { carryOverComponents, dropRemovedSources, reconcileComponentSource, sameSources } from './sourceReconciliation';
+import { extractStatusCode, isAuthError } from '../../errors';
 import { ProjectCache } from './projectCache';
 import { VersionCache } from './versionCache';
 import { GroupCache } from './groupCache';
@@ -17,6 +18,7 @@ import {
   CACHE_LOCATION_MEMORY_ONLY,
   DEFAULT_COMPONENT_TYPE_PROJECT,
 } from '../../constants/cache';
+import { FAILED_SOURCE_RETRY_MS } from '../../constants/timing';
 import { CONFIG_DEFAULTS } from '../../core/config/defaults';
 import { getRuntime } from '../../core/runtime';
 import { Emitter, type Disposable } from '../../core/emitter';
@@ -58,6 +60,8 @@ export class ComponentCacheManager implements Disposable {
   private refreshedSources: ComponentSource[] | undefined;
   private refreshInFlight: Promise<void> | undefined;
   private sourceErrors: Map<string, string> = new Map();
+  /** The last refresh had errors and none was an auth error, so the list is retried sooner than `cacheTime`. */
+  private retrySoon = false;
   private readonly eagerRefresh: boolean;
   private loadPromise: Promise<void> | undefined;
   private initializePromise: Promise<void> | undefined;
@@ -142,16 +146,22 @@ export class ComponentCacheManager implements Disposable {
     this._onDidChangeComponents.dispose();
   }
 
+  /** How long the last refresh stays fresh: `cacheTime`, or at most five minutes when it should be retried soon. */
+  private freshForMs(): number {
+    const cacheTime = getRuntime().config.get<number>('cacheTime', CONFIG_DEFAULTS.cacheTime) * 1000;
+    return this.retrySoon ? Math.min(cacheTime, FAILED_SOURCE_RETRY_MS) : cacheTime;
+  }
+
   /**
    * Get cached components, refreshing if expired
    */
   public async getComponents(): Promise<CachedComponent[]> {
     void this.ensureInitialized();
     await this.ensureLoaded();
-    const cacheTime = getRuntime().config.get<number>('cacheTime', CONFIG_DEFAULTS.cacheTime) * 1000;
+    const freshFor = this.freshForMs();
 
     // Check if cache needs refresh
-    const expired = Date.now() - this.lastRefreshTime > cacheTime || this.sourcesChanged();
+    const expired = Date.now() - this.lastRefreshTime > freshFor || this.sourcesChanged();
     if (expired && !this.refreshInFlight) {
       this.logger.debug(
         '[ComponentCache] Cache expired or sources changed, refreshing components...',
@@ -295,7 +305,11 @@ export class ComponentCacheManager implements Disposable {
       );
 
       const newComponents: CachedComponent[] = [];
-      this.sourceErrors.clear(); // Clear previous errors
+      // Built here and assigned with the components, so a save in between never stores a mix of old and new.
+      const newErrors = new Map<string, string>();
+      const results: Array<{ source: ComponentSource; fetched: CachedComponent[]; keepsPrevious: boolean }> = [];
+      let authFailure = false;
+      let retryable = false;
 
       if (sources.length === 0) {
         this.logger.debug(
@@ -332,7 +346,9 @@ export class ComponentCacheManager implements Disposable {
             if (listing.incomplete) {
               const reason = listing.incomplete.error instanceof Error ? listing.incomplete.error.message : String(listing.incomplete.error);
               const { failedProjects, totalProjects } = listing.incomplete;
-              this.sourceErrors.set(
+              authFailure ||= isAuthError(listing.incomplete.error);
+              retryable = true;
+              newErrors.set(
                 source.name,
                 failedProjects !== undefined && totalProjects !== undefined
                   ? `${failedProjects} of ${totalProjects} projects could not be read: ${reason}`
@@ -348,32 +364,47 @@ export class ComponentCacheManager implements Disposable {
               }
             }
 
-            return fetched;
+            return { source, fetched, keepsPrevious: listing.incomplete !== undefined };
           } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             this.logger.error(
               `[ComponentCache] Error fetching from ${source.name}: ${errorMessage}`,
               'ComponentCache'
             );
-            this.sourceErrors.set(source.name, errorMessage);
-            return [];
+            newErrors.set(source.name, errorMessage);
+            authFailure ||= isAuthError(error);
+            // A source that is gone (404) has nothing worth keeping or retrying.
+            const gone = extractStatusCode(error) === 404;
+            retryable ||= !gone;
+            return { source, fetched: [], keepsPrevious: !gone };
           }
         });
 
         // **GRACEFUL DEGRADATION** - Use Promise.allSettled to handle partial failures
-        const results = await Promise.allSettled(fetchPromises);
+        const settled = await Promise.allSettled(fetchPromises);
 
         // Flatten the results, handling both fulfilled and rejected promises
-        for (const result of results) {
-          if (result.status === 'fulfilled' && Array.isArray(result.value)) {
-            newComponents.push(...result.value);
+        for (const result of settled) {
+          if (result.status === 'fulfilled') {
+            results.push(result.value);
+            newComponents.push(...result.value.fetched);
           } else if (result.status === 'rejected') {
             this.logger.warn(`[ComponentCache] Source fetch rejected: ${result.reason}`, 'ComponentCache');
           }
         }
       }
 
+      // Read now, not at the start: a dynamic fetch may have added entries while the sources were loading.
+      for (const { source, fetched, keepsPrevious } of results) {
+        if (keepsPrevious && newErrors.has(source.name)) {
+          newComponents.push(...carryOverComponents(this.components, fetched, source, this.refreshedSources));
+        }
+      }
+
       this.components = newComponents;
+      this.sourceErrors = newErrors;
+      // An auth error makes the fetch open a token prompt, so retrying it every few minutes would keep reopening it.
+      this.retrySoon = retryable && !authFailure;
       this.lastRefreshTime = Date.now();
       this.refreshedSources = sources;
 
@@ -548,10 +579,8 @@ export class ComponentCacheManager implements Disposable {
     // First, try to load cache from disk. Shared, so it can't put the stored list back over a finished refresh.
     await this.ensureLoaded();
 
-    const cacheTime = getRuntime().config.get<number>('cacheTime', CONFIG_DEFAULTS.cacheTime) * 1000;
-
     // If we have components and cache is still valid, don't refresh
-    if (!this.sourcesChanged() && this.components.length > 0 && Date.now() - this.lastRefreshTime < cacheTime) {
+    if (!this.sourcesChanged() && this.components.length > 0 && Date.now() - this.lastRefreshTime < this.freshForMs()) {
       const cacheInfo = this.getCacheInfo();
       this.logger.info(
         `[ComponentCache] Cache is still valid (${this.components.length} components, ${Math.round(
@@ -652,6 +681,13 @@ export class ComponentCacheManager implements Disposable {
         this.lastRefreshTime = cacheData.lastRefreshTime || 0;
         this.refreshedSources = cacheData.sources;
 
+        // Errors of sources the user has since removed no longer apply.
+        const configuredNames = new Set(this.configuredSources().map(source => source.name));
+        this.sourceErrors = new Map(
+          Object.entries(cacheData.sourceErrors ?? {}).filter(([name]) => configuredNames.has(name))
+        );
+        this.retrySoon = cacheData.retrySoon === true && this.sourceErrors.size > 0;
+
         // Restore version cache
         if (cacheData.projectVersionsCache) {
           this.versionCache.deserializeCache(cacheData.projectVersionsCache);
@@ -702,6 +738,8 @@ export class ComponentCacheManager implements Disposable {
         ...(this.refreshedSources && { sources: this.refreshedSources }),
         projectVersionsCache: this.versionCache.serializeCache(),
         version: CURRENT_CACHE_VERSION,
+        ...(this.sourceErrors.size > 0 && { sourceErrors: Object.fromEntries(this.sourceErrors) }),
+        ...(this.retrySoon && { retrySoon: true }),
       };
 
       await getRuntime().storage.update(CACHE_KEY_COMPONENTS, cacheData);
@@ -774,6 +812,7 @@ export class ComponentCacheManager implements Disposable {
     this.components = [];
     this.versionCache.clearCache();
     this.sourceErrors.clear();
+    this.retrySoon = false;
     this.lastRefreshTime = 0;
     this.clearedAt = Date.now();
     this.notifyComponentsChanged();

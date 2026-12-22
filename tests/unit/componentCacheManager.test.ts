@@ -313,7 +313,7 @@ suite('ComponentCacheManager with partly read sources', () => {
     });
     await manager.refreshComponents();
 
-        assert.equal(manager.getSourceErrors().get('Solo'), 'Some components could not be read: HTTP 429');
+    assert.equal(manager.getSourceErrors().get('Solo'), 'Some components could not be read: HTTP 429');
     manager.dispose();
   });
 
@@ -322,6 +322,218 @@ suite('ComponentCacheManager with partly read sources', () => {
     await manager.refreshComponents();
 
     assert.equal(manager.getSourceErrors().size, 0);
+    manager.dispose();
+  });
+});
+
+// #457: a partly read source is retried soon, remembered across a restart, and never loses what it had.
+suite('ComponentCacheManager retrying partly read sources', () => {
+  const GROUP: ComponentSource = { name: 'Grp', path: 'group/all', type: 'group' };
+  const MINUTE = 60 * 1000;
+  const part = (name: string): CachedComponent => ({
+    ...COMPONENT, name, source: 'Grp', sourcePath: 'group/all/a', availableVersions: ['1.2.3'],
+  });
+  const withStatus = (message: string, statusCode: number) => Object.assign(new Error(message), { statusCode });
+  const [A, B] = [part('a'), part('b')];
+
+  const realNow = Date.now;
+  let clock = 0;
+  let calls = 0;
+  let listings: Record<string, SourceListing | Error> = {};
+
+  function makeManager(eagerRefresh = false): ComponentCacheManager {
+    const manager = new ComponentCacheManager({ eagerRefresh });
+    const caches = manager as unknown as {
+      groupCache: { fetchComponentsFromGroup: unknown };
+      projectCache: { fetchComponentsFromProject: unknown };
+    };
+    const answer = async (_instance: string, path: string): Promise<SourceListing> => {
+      calls++;
+      const listing = listings[path];
+      if (listing instanceof Error) throw listing;
+      return { ...listing, components: listing.components.map((component) => ({ ...component })) };
+    };
+    caches.groupCache.fetchComponentsFromGroup = answer;
+    caches.projectCache.fetchComponentsFromProject = answer;
+    return manager;
+  }
+
+  function open(configured: ComponentSource[] = [GROUP], eagerRefresh = false) {
+    const fake = installFakeRuntime({ componentSources: configured }, { storage: createDefaultRuntime().storage });
+    return { manager: makeManager(eagerRefresh), fake };
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const names = async (manager: ComponentCacheManager) => (await manager.getComponents()).map((component) => component.name);
+
+  setup(() => {
+    clock = 1_000_000;
+    calls = 0;
+    listings = {};
+    Date.now = () => clock;
+  });
+
+  teardown(() => {
+    Date.now = realNow;
+    restoreRuntime();
+  });
+
+  test('refetches a partly read source after five minutes and not before', async () => {
+    listings['group/all'] = { components: [A], incomplete: { error: new Error('HTTP 429') } };
+    const { manager } = open();
+    await manager.refreshComponents();
+    assert.equal(calls, 1);
+
+    clock += 5 * MINUTE - 1000;
+    await manager.getComponents();
+    await settle();
+    assert.equal(calls, 1);
+
+    clock += 2000;
+    await manager.getComponents();
+    await settle();
+    assert.equal(calls, 2);
+    manager.dispose();
+  });
+
+  test('keeps an auth error for the whole cacheTime so the token prompt is not reopened', async () => {
+    listings['group/all'] = { components: [A], incomplete: { error: withStatus('HTTP 401', 401) } };
+    const { manager } = open();
+    await manager.refreshComponents();
+
+    clock += 30 * MINUTE;
+    await manager.getComponents();
+    await settle();
+    assert.equal(calls, 1);
+
+    clock += 31 * MINUTE;
+    await manager.getComponents();
+    await settle();
+    assert.equal(calls, 2);
+    manager.dispose();
+  });
+
+  test('waits the whole cacheTime when the only error is a source that answers 404', async () => {
+    listings['group/all'] = withStatus('HTTP 404', 404);
+    const { manager } = open();
+    await manager.refreshComponents();
+
+    clock += 6 * MINUTE;
+    await manager.getComponents();
+    await settle();
+    assert.equal(calls, 1);
+    manager.dispose();
+  });
+
+  test('keeps the errors and the early retry across a restart', async () => {
+    listings['group/all'] = { components: [A], incomplete: { error: new Error('HTTP 429') } };
+    const first = open().manager;
+    await first.refreshComponents();
+    await first.flush();
+    first.dispose();
+
+    clock += 2 * MINUTE;
+    const second = makeManager(true);
+    await second.ensureInitialized();
+    assert.equal(calls, 1, 'not yet due');
+    assert.equal(second.getSourceErrors().get('Grp'), 'Some components could not be read: HTTP 429');
+    second.dispose();
+
+    clock += 4 * MINUTE;
+    const third = makeManager(true);
+    await third.ensureInitialized();
+    assert.equal(calls, 2, 'due after five minutes');
+    third.dispose();
+  });
+
+  test('loads a stored cache that has no error fields', async () => {
+    open([GROUP]);
+    await getRuntime().storage.update(CACHE_KEY_COMPONENTS, storedCache(CURRENT_CACHE_VERSION, [GROUP]));
+    const manager = makeManager();
+    await manager.ensureLoaded();
+
+    assert.equal(manager.getCacheInfo().size, 1);
+    assert.equal(manager.getSourceErrors().size, 0);
+    manager.dispose();
+  });
+
+  test('drops the stored error of a source that is no longer configured', async () => {
+    open([GROUP]);
+    await getRuntime().storage.update(CACHE_KEY_COMPONENTS, {
+      ...storedCache(CURRENT_CACHE_VERSION, [GROUP]),
+      sourceErrors: { Gone: 'HTTP 500', Grp: 'HTTP 429' },
+      retrySoon: true,
+    });
+    const manager = makeManager();
+    await manager.ensureLoaded();
+
+    assert.deepStrictEqual([...manager.getSourceErrors().keys()], ['Grp']);
+    manager.dispose();
+  });
+
+  test('a clean refresh clears the error and carries nothing over', async () => {
+    listings['group/all'] = { components: [A, B], incomplete: { error: new Error('HTTP 429') } };
+    const { manager } = open();
+    await manager.refreshComponents();
+    assert.equal(manager.getSourceErrors().size, 1);
+
+    listings['group/all'] = { components: [A] };
+    await manager.refreshComponents();
+    assert.equal(manager.getSourceErrors().size, 0);
+    assert.deepStrictEqual(await names(manager), ['a']);
+    manager.dispose();
+  });
+
+  test('keeps what a source had when a later refresh reads only part of it', async () => {
+    listings['group/all'] = { components: [A, B] };
+    const { manager } = open();
+    await manager.refreshComponents();
+
+    listings['group/all'] = { components: [A], incomplete: { error: new Error('HTTP 429') } };
+    await manager.refreshComponents();
+
+    assert.deepStrictEqual((await names(manager)).sort(), ['a', 'b']);
+    assert.equal(manager.getSourceErrors().get('Grp'), 'Some components could not be read: HTTP 429');
+    manager.dispose();
+  });
+
+  test('keeps what a source had when a later refresh fails outright', async () => {
+    listings['group/all'] = { components: [A, B] };
+    const { manager } = open();
+    await manager.refreshComponents();
+
+    listings['group/all'] = new Error('ECONNRESET');
+    await manager.refreshComponents();
+
+    assert.deepStrictEqual((await names(manager)).sort(), ['a', 'b']);
+    assert.equal(manager.getSourceErrors().get('Grp'), 'ECONNRESET');
+    manager.dispose();
+  });
+
+  test('keeps nothing when the whole source answers 404', async () => {
+    listings['group/all'] = { components: [A, B] };
+    const { manager } = open();
+    await manager.refreshComponents();
+
+    listings['group/all'] = withStatus('HTTP 404', 404);
+    await manager.refreshComponents();
+
+    assert.deepStrictEqual(await names(manager), []);
+    assert.equal(manager.getSourceErrors().get('Grp'), 'HTTP 404');
+    manager.dispose();
+  });
+
+  test('keeps nothing for a source whose settings changed', async () => {
+    listings['group/all'] = { components: [A, B] };
+    const { manager, fake } = open();
+    await manager.refreshComponents();
+    assert.ok(fake);
+
+    installFakeRuntime({ componentSources: [{ ...GROUP, tagPattern: '{name}-{version}' }] }, { storage: getRuntime().storage });
+    listings['group/all'] = new Error('ECONNRESET');
+    await manager.refreshComponents();
+
+    assert.deepStrictEqual(await names(manager), []);
     manager.dispose();
   });
 });

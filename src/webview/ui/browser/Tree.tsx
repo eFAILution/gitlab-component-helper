@@ -59,7 +59,10 @@ function GroupRow(props: {
   );
 }
 
-/** A source that failed to load: what happened in a few words, a link to fix it, and the raw message on request. */
+/**
+ * A source that failed to load, or may be incomplete: what happened in a few words, a link to fix it, and the raw
+ * message on request.
+ */
 function FailureRow(props: {
   failed: FailedSource;
   selected: boolean;
@@ -76,14 +79,18 @@ function FailureRow(props: {
       role="treeitem"
       aria-level={1}
       aria-selected={selected}
-      aria-label={`${failed.source} failed to load: ${failed.summary}`}
+      aria-label={failed.partial
+        ? `${failed.source} may be incomplete: ${failed.summary}`
+        : `${failed.source} failed to load: ${failed.summary}`}
       data-key={key}
       tabIndex={focused ? 0 : -1}
     >
       <div class="row level-0 row-failure" onClick={() => onActivate(key)}>
         <span class="row-icon row-icon-warning"><Icon name="warning" /></span>
         <span class="row-name">{failed.source}</span>
-        <span class="row-description row-description-warning" title={failed.raw}>{failed.summary}</span>
+        <span class="row-description row-description-warning" title={failed.raw}>
+          {failed.partial ? `Some components may be missing or out of date. ${failed.summary}` : failed.summary}
+        </span>
         <span class="row-trailing">
           <button
             type="button"

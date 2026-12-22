@@ -66,9 +66,18 @@ suite('buildBrowserPayload', () => {
     ]);
   });
 
-  test('hides the error of a source that still has components', () => {
+  test('marks the error of a source that still has components as partial', () => {
     const payload = buildBrowserPayload([GROUP], { Main: 'HTTP 500' }, 1);
-    assert.deepEqual(payload.kind === 'ready' && payload.failures, []);
+    assert.deepEqual(payload.kind === 'ready' && payload.failures, [
+      { source: 'Main', raw: 'HTTP 500', isAuth: false, summary: 'HTTP 500', partial: true },
+    ]);
+  });
+
+  test('finds the components of a source whose name has a slash under its first part', () => {
+    const team: SourceGroup = { ...GROUP, source: 'Team' };
+    const payload = buildBrowserPayload([team], { 'Team/Shared': 'HTTP 500', 'Other/Shared': 'HTTP 500' }, 2);
+    const failures = payload.kind === 'ready' ? payload.failures : [];
+    assert.deepEqual(failures.map(f => [f.source, f.partial]), [['Team/Shared', true], ['Other/Shared', undefined]]);
   });
 
   test('shows cached components even with nothing configured', () => {

@@ -13,7 +13,7 @@ import type { SourceGroup } from './componentBrowserTypes';
  * @param errors          Error message by source name.
  * @param configuredCount How many component sources the user has configured.
  * @returns               `noSources` when nothing is configured and nothing is cached, otherwise the tree with a row
- *                        for each source that failed and has no components.
+ *                        for each source that failed, marked partial when the source still has components.
  */
 export function buildBrowserPayload(
   groups: readonly SourceGroup[],

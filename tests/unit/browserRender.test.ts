@@ -142,3 +142,27 @@ suite('Icon', () => {
     assert.doesNotMatch(html, /#[0-9a-f]{3,6}|rgb\(/i);
   });
 });
+
+suite('Partial failure row', () => {
+  const partial = (over: Partial<FailedSource> = {}): FailedSource =>
+    ({ source: 'Grp', summary: '3 of 12 projects could not be read: HTTP 429', raw: 'HTTP 429', isAuth: false, partial: true, ...over });
+
+  test('says components may be missing instead of that the source failed', () => {
+    const html = renderTree({ failures: [partial()] });
+    assert.match(html, /aria-label="Grp may be incomplete: 3 of 12 projects could not be read: HTTP 429"/);
+    assert.match(html, /Some components may be missing or out of date/);
+    assert.doesNotMatch(html, /failed to load/);
+  });
+
+  test('keeps the fix and details buttons, and Update token for an auth error', () => {
+    const html = renderTree({ failures: [partial({ isAuth: true, summary: 'GitLab rejected the access token.' })] });
+    assert.match(html, /Update token/);
+    assert.match(html, /Details/);
+    assert.match(html, /GitLab rejected the access token\./);
+    assert.match(html, /Some components may be missing or out of date/);
+  });
+
+  test('keeps the old wording for a source that loaded nothing', () => {
+    assert.match(renderTree(), /aria-label="Broken failed to load: GitLab rejected the access token\."/);
+  });
+});
