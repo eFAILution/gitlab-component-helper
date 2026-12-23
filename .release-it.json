@@ -43,7 +43,7 @@
       },
       "infile": "CHANGELOG.md",
       "header": "# Changelog\n\nAll notable changes to this project will be documented in this file.",
-      "ignoreRecommendedBump": false
+      "ignoreRecommendedBump": true
     }
   }
 }
