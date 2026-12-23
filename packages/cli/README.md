@@ -31,7 +31,8 @@ spec:
       default: node:22.23.5-trixie
     gitlab-ci-check-version:
       description: gitlab-ci-check version on npm.
-      default: 0.23.9
+      # renovate: datasource=npm depName=gitlab-ci-check
+      default: 0.26.0
     shellcheck-version:
       description: ShellCheck release to install.
       default: v0.12.0
@@ -88,6 +89,24 @@ The image, the CLI and ShellCheck are pinned, so a new release can't change the 
 Inside a job the CLI reads `CI_SERVER_HOST`, `CI_PROJECT_PATH` and `CI_COMMIT_SHA`, so `$CI_SERVER_FQDN/$CI_PROJECT_PATH/...` component paths expand, and components on your GitLab instance can be fetched without more configuration.
 
 Fetching components needs a token with `read_api`. Add it as a masked CI/CD variable named `GITLAB_TOKEN` (for gitlab.com, or with `GITLAB_HOST` for another instance) or `GCH_TOKEN_<HOST>`, for example `GCH_TOKEN_GITLAB_EXAMPLE_COM`. `CI_JOB_TOKEN` is not used. Without ShellCheck installed, the other checks still run and the CLI notes that script checks were skipped.
+
+### Get updates from Renovate
+
+The `# renovate:` comment in the template marks the CLI version. [Renovate](https://docs.renovatebot.com/) opens a merge request for each new release once the component project's `renovate.json` tells it to read those comments:
+
+```json
+{
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^templates/.+\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+default: (?<currentValue>\\S+)"
+      ]
+    }
+  ]
+}
+```
 
 ### Another ShellCheck version
 
