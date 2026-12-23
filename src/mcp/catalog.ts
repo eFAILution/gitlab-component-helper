@@ -4,6 +4,7 @@
  * a few minutes and never stored, so a failure heals without waiting out `cacheTime`.
  */
 
+import { FAILED_SOURCE_RETRY_MS } from '../constants/timing';
 import { CONFIG_DEFAULTS } from '../core/config/defaults';
 import type { StoragePort } from '../core/ports';
 import { getRuntime } from '../core/runtime';
@@ -27,7 +28,7 @@ const logger = Logger.getInstance();
 
 export const CATALOG_STORAGE_KEY = 'mcp-catalog';
 export const CATALOG_WAIT_MS = 45000;
-export const FAILED_SOURCE_RETRY_MS = 5 * 60 * 1000;
+export { FAILED_SOURCE_RETRY_MS };
 export const MIN_REFRESH_INTERVAL_MS = 60 * 1000;
 const STORAGE_SCHEMA = 1;
 

@@ -69,9 +69,9 @@ export const CONFIG_DEFAULTS: Readonly<ConfigValues> = Object.freeze({
   retryAttempts: 3,
   batchSize: 5,
   componentSources: [
-    { name: 'GitLab CI Examples', path: 'gitlab-org/gitlab-foss', gitlabInstance: 'gitlab.com' },
     { name: 'OpenTofu Components', path: 'components/opentofu', gitlabInstance: 'gitlab.com' },
-    { name: 'Detect Secrets Components', path: 'components/detect-secrets', gitlabInstance: 'gitlab.com' },
+    { name: 'Secret Detection Components', path: 'components/secret-detection', gitlabInstance: 'gitlab.com' },
+    { name: 'SAST Components', path: 'components/sast', gitlabInstance: 'gitlab.com' },
   ],
   'discovery.templateRoots': ['templates'],
   'discovery.maxDepth': 1,

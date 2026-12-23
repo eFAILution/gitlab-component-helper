@@ -88,6 +88,16 @@ function oneLine(description: string): string {
 }
 
 function failureHint(failure: SourceFailure): string {
+  const hint = reasonHint(failure);
+  if (!failure.partial) return hint;
+  const scope =
+    failure.failedProjects !== undefined && failure.totalProjects !== undefined
+      ? `${failure.failedProjects} of ${failure.totalProjects} projects in this group`
+      : 'Part of this source';
+  return `${scope} could not be read, so some components may be missing. ${hint}`;
+}
+
+function reasonHint(failure: SourceFailure): string {
   if (failure.kind === 'auth') {
     return (
       `GitLab at ${failure.host} refused the request for this source (missing, invalid, or expired token). ` +
@@ -109,6 +119,8 @@ function sourceError(failure: SourceFailure): Record<string, unknown> {
     reason: failure.kind,
     ...(failure.statusCode ? { statusCode: failure.statusCode } : {}),
     ...(failure.code ? { errorCode: cleanName(failure.code) } : {}),
+    ...(failure.failedProjects !== undefined ? { failedProjects: failure.failedProjects } : {}),
+    ...(failure.totalProjects !== undefined ? { totalProjects: failure.totalProjects } : {}),
     hint: failureHint({ ...failure, host: cleanName(failure.host) }),
   };
 }
@@ -149,7 +161,7 @@ function summaryOf(snapshot: CatalogSnapshot, total: number, shown: number, offs
       : total === 0 && hasTerms
         ? `No components match. Try fewer or different words, or omit query to list all ${snapshot.entries.length} component(s).`
         : `${total} component(s) match; showing ${shown} starting at ${offset}.`;
-  const failed = snapshot.failures.length > 0 ? ` ${snapshot.failures.length} source(s) could not be listed (see catalog.sourceErrors).` : '';
+  const failed = snapshot.failures.length > 0 ? ` ${snapshot.failures.length} source(s) could not be listed in full (see catalog.sourceErrors).` : '';
   const blocked = snapshot.blockedHosts.length > 0 ? ` ${snapshot.blockedHosts.length} host(s) were not contacted (see catalog.blockedHosts).` : '';
   return `${head}${failed}${blocked}`;
 }

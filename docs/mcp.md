@@ -178,9 +178,11 @@ anything else (a branch, `~latest`, a partial version like `1.2`) can change, so
 The first `search_components` call lists every allowed source and stores the result in the cache directory under
 `mcp-catalog`. Later calls, also after a restart, reuse it for `cacheTime`. It is listed again when `cacheTime` has
 passed, when `componentSources` changed, or when the agent passes `refresh: true` (at most once a minute). A listing
-where a source failed is not written to the cache directory. It is reused in memory for at most five minutes, and a
+where a source failed, or a group could be read only in part (some of its projects hit a rate limit or a timeout), is
+not written to the cache directory. It is reused in memory for at most five minutes, and a
 restart lists again. When a source fails on a later listing, the entries the earlier listing held for that source
-are kept (from memory, or from the stored copy) and the failure is still reported. Specs still go through the spec cache above, so the catalog adds no second spec cache.
+are kept (from memory, or from the stored copy) and the failure is still reported. For a partly read group, the
+components that were read are listed and `catalog.sourceErrors` says how many projects could not be read. Specs still go through the spec cache above, so the catalog adds no second spec cache.
 
 When VS Code starts the server, the extension also writes the specs from its own cache to
 `mcp-seed/components.json` in its storage folder (readable only by you) and passes the path in `GCH_CACHE_SEED`. The

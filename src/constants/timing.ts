@@ -17,6 +17,8 @@ export const DEFAULT_VERSION_CACHE_TIME_SECONDS = 86400 as const; // 24 hours
 /** 1 minute — mutable branch refs revalidate often */
 export const DEFAULT_BRANCH_CACHE_TIME_SECONDS = 60 as const;
 export const VERSION_REFRESH_MULTIPLIER = 4 as const; // 4x component cache time
+/** How long a listing with failed sources stays fresh at most: 5 minutes. */
+export const FAILED_SOURCE_RETRY_MS = 5 * 60 * 1000;
 
 // Retry Configuration
 export const DEFAULT_RETRY_ATTEMPTS = 3 as const;

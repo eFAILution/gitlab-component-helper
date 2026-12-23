@@ -10,7 +10,7 @@ import { getComponentService } from '../services/component/componentService';
 import { GroupCache } from '../services/cache/groupCache';
 import { ProjectCache } from '../services/cache/projectCache';
 import { VersionCache } from '../services/cache/versionCache';
-import type { CachedComponent, VersionLookupComponent } from '../types/cache';
+import type { CachedComponent, SourceListing, VersionLookupComponent } from '../types/cache';
 import { DEFAULT_GITLAB_HOST, normalizeHost } from './adapters/network';
 import { MAX_TEXT_LENGTH } from './tools/sanitize';
 
@@ -48,6 +48,10 @@ export interface SourceFailure {
   kind: SourceFailureKind;
   statusCode?: number;
   code?: string;
+  /** Set when only part of the source could not be read: its other components are still listed. */
+  partial?: true;
+  failedProjects?: number;
+  totalProjects?: number;
 }
 
 export interface ComponentCoordinates {
@@ -59,7 +63,7 @@ export interface ComponentCoordinates {
 export interface CatalogDiscovery {
   /** Drop in-memory listings so the next call reads GitLab again. */
   reset(): void;
-  listSource(source: ListedSource): Promise<CachedComponent[]>;
+  listSource(source: ListedSource): Promise<SourceListing>;
   versions(component: VersionLookupComponent): Promise<string[]>;
 }
 
@@ -124,14 +128,21 @@ function toFailure(error: unknown, source: ListedSource): SourceFailure {
   return { source: source.name, host: source.host, ...reason };
 }
 
-type SourceResult = { components: CachedComponent[] } | { failure: SourceFailure };
+interface SourceResult {
+  components: CachedComponent[];
+  failure?: SourceFailure;
+}
 
 async function listOne(source: ListedSource, discovery: CatalogDiscovery): Promise<SourceResult> {
   try {
     const listed = await discovery.listSource(source);
-    return { components: listed.map((component) => (source.tagPattern ? { ...component, tagPattern: source.tagPattern } : component)) };
+    const components = listed.components.map((component) => (source.tagPattern ? { ...component, tagPattern: source.tagPattern } : component));
+    if (!listed.incomplete) return { components };
+    const { error, failedProjects, totalProjects } = listed.incomplete;
+    const counts = failedProjects !== undefined && totalProjects !== undefined ? { failedProjects, totalProjects } : {};
+    return { components, failure: { ...toFailure(error, source), partial: true, ...counts } };
   } catch (error) {
-    return { failure: toFailure(error, source) };
+    return { components: [], failure: toFailure(error, source) };
   }
 }
 
@@ -179,8 +190,8 @@ export async function listCatalog(
 ): Promise<{ entries: CatalogEntry[]; failures: SourceFailure[]; truncated: boolean }> {
   discovery.reset();
   const results = await Promise.all(sources.map((source) => listOne(source, discovery)));
-  const failures = results.flatMap((result) => ('failure' in result ? [result.failure] : []));
-  const unique = dedupeSorted(results.flatMap((result) => ('components' in result ? result.components : [])));
+  const failures = results.flatMap((result) => (result.failure ? [result.failure] : []));
+  const unique = dedupeSorted(results.flatMap((result) => result.components));
   const kept = unique.slice(0, MAX_CATALOG_ENTRIES);
   await warmVersions(kept, discovery, batchSize);
   const entries = await Promise.all(kept.map((component) => toEntry(component, discovery)));

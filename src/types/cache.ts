@@ -2,6 +2,7 @@
  * Cache-related type definitions for the GitLab Component Helper extension
  */
 
+import type { ComponentSource } from './api';
 import type { ParameterDefault } from './git-component';
 
 /**
@@ -111,6 +112,15 @@ export interface CachedComponent {
 }
 
 /**
+ * What listing a source returned. `incomplete` is set when part of the source could not be read (a rate limit, a
+ * timeout), so components may be missing. For a group, the counts say how many projects failed.
+ */
+export interface SourceListing {
+  components: CachedComponent[];
+  incomplete?: { error: unknown; failedProjects?: number; totalProjects?: number };
+}
+
+/**
  * The subset of {@link CachedComponent} a version lookup actually needs: the project coordinates to query, the
  * current ref to fall back on, and the monorepo template used to scope the returned tags.
  *
@@ -137,7 +147,13 @@ export interface VersionCacheSnapshot {
 export interface PersistentCacheData {
   components: CachedComponent[];
   lastRefreshTime: number;
+  /** The `componentSources` the last refresh fetched. Absent in caches written before it was tracked. */
+  sources?: ComponentSource[];
   /** Serialized version caches. A bare `Array<[key, tags]>` is also accepted on read (no default branches). */
   projectVersionsCache: VersionCacheSnapshot | Array<[string, string[]]>;
   version: string;
+  /** Error message by source name from the last refresh. Absent when it had none, and in older caches. */
+  sourceErrors?: Record<string, string>;
+  /** The last refresh should be retried soon: it had errors and none of them was an auth error. */
+  retrySoon?: boolean;
 }

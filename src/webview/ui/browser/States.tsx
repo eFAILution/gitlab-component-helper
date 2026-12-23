@@ -2,8 +2,8 @@ import { Icon } from '../../views/icons';
 
 const EXAMPLE_CONFIG = `[
   {
-    "name": "GitLab CI Examples",
-    "path": "gitlab-org/gitlab-foss",
+    "name": "OpenTofu Components",
+    "path": "components/opentofu",
     "gitlabInstance": "gitlab.com"
   },
   {

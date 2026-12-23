@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  VSCE_VERSION: '4.1.0'
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -90,14 +93,16 @@ jobs:
           fi
           echo "✅ Version $VERSION is valid for pre-release (odd minor: $MINOR)"
 
-  publish:
+  # Builds the .vsix in a job with no environment and no OIDC token, so npm lifecycle scripts never run where the
+  # Marketplace login is available (ADR-451).
+  build-vsix:
     needs: verify
     runs-on: ubuntu-latest
-    environment:
-      name: publish-beta
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -109,23 +114,43 @@ jobs:
         run: npm ci
 
       - name: Install vsce
-        run: npm install -g @vscode/vsce
+        run: npm install -g "@vscode/vsce@$VSCE_VERSION"
 
       - name: Build VSIX
         run: npm run package && vsce package --pre-release
 
-      - name: Publish to VS Code Marketplace
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: vsce publish --pre-release --pat "$VSCE_PAT"
-
       - name: Upload VSIX artifact
-        if: success()
         uses: actions/upload-artifact@v7
         with:
           name: vsix-beta-${{ github.sha }}
           path: '*.vsix'
           retention-days: 90
+
+  publish:
+    needs: build-vsix
+    runs-on: ubuntu-latest
+    environment:
+      name: publish-beta
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download VSIX
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: vsix-beta-${{ github.sha }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Install vsce
+        run: npm install -g "@vscode/vsce@$VSCE_VERSION"
+
+      # Trusted Publishing (ADR-451): the Marketplace policy names this repo, this file and the publish-beta environment.
+      - name: Publish to VS Code Marketplace
+        run: vsce publish --pre-release --packagePath ./*.vsix --oidc
 
   # Builds the CLI and MCP packages without lifecycle scripts, in a job that can't publish, so code from beta never runs
   # where the npm OIDC token is available.

@@ -173,6 +173,8 @@ export class ComponentBrowserProvider implements vscode.Disposable {
     try {
       if (forceRefresh) {
         await this.cacheManager.forceRefresh();
+      } else {
+        await this.cacheManager.ensureSourcesCurrent();
       }
       const groups = transformCachedComponentsToGroups(
         await this.cacheManager.getComponents(),

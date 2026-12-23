@@ -162,6 +162,20 @@ suite('search_components', () => {
     assert.match(String(summary), /1 host\(s\) were not contacted/);
   });
 
+  test('a partly read group carries its counts and does not claim the whole source failed', async () => {
+    const catalog = fakeCatalog(snapshot([entry('build')], {
+      failures: [{ source: 'Group', host: 'gitlab.com', kind: 'rate-limit', statusCode: 429, partial: true, failedProjects: 3, totalProjects: 120 }],
+    }));
+    const { data, summary } = await createSearchComponentsTool(contextFor(), catalog).run({});
+    const errors = (data.catalog as Record<string, unknown>).sourceErrors as Array<Record<string, unknown>>;
+
+    assert.equal(errors[0].failedProjects, 3);
+    assert.equal(errors[0].totalProjects, 120);
+    assert.match(String(errors[0].hint), /^3 of 120 projects in this group could not be read, so some components may be missing\. /);
+    assert.match(String(summary), /1 source\(s\) could not be listed in full/);
+    assert.ok(!JSON.stringify(data).includes('SECRET-RESPONSE-BODY'));
+  });
+
   test('refresh reaches the catalog', async () => {
     const catalog = fakeCatalog(snapshot([entry('build')]));
     const tool = createSearchComponentsTool(contextFor(), catalog);

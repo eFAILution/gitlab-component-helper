@@ -39,7 +39,7 @@ jobs:
 
       - name: Publish Mocha test report
         if: always()
-        uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a  # v3.2.0
+        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525  # v3.3.1
         with:
           name: Mocha unit tests
           path: junit.xml
@@ -124,22 +124,30 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Only feat, fix, perf, revert or breaking commits earn a beta version (ADR-449).
+      - name: Check for product changes
+        id: releasable
+        run: npx tsx scripts/ci/releasableCommits.ts
+
       - name: Install vsce
+        if: steps.releasable.outputs.release == 'true'
         run: npm install -g @vscode/vsce
 
       - name: Setup Git
+        if: steps.releasable.outputs.release == 'true'
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
 
       - name: Release (Beta)
+        if: steps.releasable.outputs.release == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HUSKY: 0
         run: npx release-it --config .release-it.beta.json --ci
 
       - name: Upload .vsix artifact
-        if: success()
+        if: success() && steps.releasable.outputs.release == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: vsix-package-${{ github.ref_name }}

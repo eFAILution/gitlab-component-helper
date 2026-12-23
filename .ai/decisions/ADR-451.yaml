@@ -1,0 +1,40 @@
+# Decision record for issue #451. How to fill it in: AGENTS.md, "Issues, branches, and records".
+version: '2.0'
+decisions:
+  ADR-451:
+    title: "Publish to the Marketplace with Trusted Publishing"
+    date: '2026-12-21'
+    status: accepted
+    context: |-
+      Issue #451. Publish Beta and Release logged in to the VS Code Marketplace with VSCE_PAT, a long-lived Azure
+      DevOps token stored as a repo secret. npm already publishes through trusted publishing, so the PAT was the last
+      static publishing secret in the repo. Global Azure DevOps PATs also retire on 2027-01-27.
+    decision: |-
+      Both publish jobs run `vsce publish --oidc` with `id-token: write`. Two Trusted Publishing policies on the
+      eFAILution publisher trust publish-beta.yml in the publish-beta environment and release.yml in the publish-main
+      environment. There is no PAT fallback. Publish Beta builds the .vsix in its own job without an environment or
+      OIDC token, the way Release already does, so npm lifecycle scripts never run where a publish token is available.
+    rationale:
+      - A 15-minute credential tied to a repo, workflow file and protected environment replaces a stored secret.
+      - The publish environments already require a reviewer and limit branches, so the trust rule inherits both.
+      - It needs nothing outside GitHub and the Marketplace.
+    alternatives_considered:
+      - name: Azure workload identity (azure/login and `vsce publish --azure-credential`)
+        rejected_because: >-
+          Merged first in #452, then replaced. It needs an Entra tenant, an app registration and publisher membership.
+          Its fallback check also never tested Azure, because vsce uses VSCE_PAT from the environment before
+          --azure-credential.
+      - name: Keep VSCE_PAT with a short expiry
+        rejected_because: It still leaves a static secret to rotate and leak.
+      - name: GitHub App workload federation (2026-12-18 preview)
+        rejected_because: It only issues GitHub tokens, and only for org-owned repos.
+    consequences:
+      positive:
+        - No stored Marketplace secret and no Azure account to keep.
+      negative:
+        - Renaming a publish workflow file or its environment breaks publishing until the Marketplace policy matches.
+        - A missing or wrong policy fails the publish job, since there is no fallback.
+    references:
+      - .github/workflows/publish-beta.yml
+      - .github/workflows/release.yml
+      - https://developer.microsoft.com/blog/trusted-publishing-visual-studio-marketplace/

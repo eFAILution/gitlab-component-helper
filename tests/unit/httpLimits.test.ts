@@ -118,4 +118,35 @@ suite('HttpClient limits', function () {
     assert.equal(checks, 1);
     assert.ok(Date.now() - started < 1000);
   });
+
+  suite('fetchAllPages retries', () => {
+    function answerWith(statuses: number[]): void {
+      let call = 0;
+      respondWith((_request, callback) => {
+        const status = statuses[Math.min(call++, statuses.length - 1)];
+        const res = Object.assign(response(status), { headers: {} as Record<string, string> });
+        callback(res);
+        res.emit('data', Buffer.from(status === 200 ? '[{"id":1}]' : 'slow down'));
+        res.emit('end');
+      });
+    }
+
+    test('retries a page on 429 and then succeeds', async () => {
+      installFakeRuntime({ httpTimeout: 1000, retryAttempts: 2 });
+      answerWith([429, 200]);
+
+      const items = await new HttpClient().fetchAllPages<{ id: number }>('https://gitlab.com/api/v4/x', { retryDelay: 1 });
+
+      assert.deepEqual(items, [{ id: 1 }]);
+      assert.equal(requests.length, 2);
+    });
+
+    test('does not retry a 404', async () => {
+      installFakeRuntime({ httpTimeout: 1000, retryAttempts: 2 });
+      answerWith([404]);
+
+      await assert.rejects(new HttpClient().fetchAllPages('https://gitlab.com/api/v4/x', { retryDelay: 1 }), /404/);
+      assert.equal(requests.length, 1);
+    });
+  });
 });

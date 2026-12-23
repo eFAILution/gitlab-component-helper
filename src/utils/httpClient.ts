@@ -106,6 +106,59 @@ export class HttpClient {
     return statusCode >= 500 || statusCode === 429; // Include rate limiting
   }
 
+  /**
+   * Run one request, retrying 5xx, 429 and network failures with exponential backoff and jitter. Refused requests and
+   * other 4xx answers fail at once.
+   *
+   * @param label Prefix for log lines, e.g. `HTTP Request`.
+   * @param url Request URL, for logging.
+   * @param retryAttempts Retries after the first attempt.
+   * @param retryDelay Base backoff in ms (defaults to 1000).
+   * @param attemptRequest Performs one attempt.
+   */
+  private async withRetries<T>(
+    label: string,
+    url: string,
+    retryAttempts: number,
+    retryDelay: number | undefined,
+    attemptRequest: () => Promise<T>
+  ): Promise<T> {
+    for (let attempt = 0; attempt <= retryAttempts; attempt++) {
+      try {
+        this.logger.debug(`${label} attempt ${attempt + 1}/${retryAttempts + 1}: ${url}`);
+        return await attemptRequest();
+      } catch (error: unknown) {
+        const isLastAttempt = attempt === retryAttempts;
+
+        const statusCode = extractStatusCode(error);
+        const message = extractMessage(error);
+
+        if (isRefused(error)) {
+          throw error;
+        }
+
+        if (statusCode && !this.shouldRetry(statusCode)) {
+          this.logger.warn(`${label} failed with client error ${statusCode}: ${url}`);
+          throw error;
+        }
+
+        if (isLastAttempt) {
+          this.logger.error(`${label} failed after ${retryAttempts + 1} attempts: ${url} - ${message}`);
+          throw error;
+        }
+
+        // Exponential backoff with jitter
+        const baseDelay = retryDelay || 1000;
+        const delay = baseDelay * Math.pow(2, attempt) + Math.random() * 1000;
+
+        this.logger.warn(`${label} failed (attempt ${attempt + 1}), retrying in ${delay}ms: ${url} - ${message}`);
+        await this.delay(delay);
+      }
+    }
+
+    throw new NetworkError('Unexpected error in retry loop');
+  }
+
   private buildCacheKey(url: string, headers: Record<string, string>): string {
     // Key on the auth token so authenticated and unauthenticated responses never mix. Hash it so the raw token
     // never sits in the key, which getDeduplicationStats() hands out.
@@ -133,55 +186,23 @@ export class HttpClient {
 
     const cacheKey = this.buildCacheKey(url, headers);
 
-    return this.deduplicator.fetch<T>(cacheKey, async () => {
-      for (let attempt = 0; attempt <= retryAttempts; attempt++) {
+    return this.deduplicator.fetch<T>(cacheKey, () =>
+      this.withRetries('HTTP Request', url, retryAttempts, options.retryDelay, async () => {
+        const data = await this.makeRequest(url, { timeout, headers });
+
         try {
-          this.logger.debug(`HTTP Request attempt ${attempt + 1}/${retryAttempts + 1}: ${url}`);
-
-          const data = await this.makeRequest(url, { timeout, headers });
-
-          try {
-            const jsonData = JSON.parse(data) as T;
-            this.logger.debug(`HTTP Request successful: ${url} (${data.length} chars)`);
-            return jsonData;
-          } catch (parseError) {
-            // JSON parse error - don't retry
-            throw new NetworkError(
-              `Invalid JSON response from ${url}`,
-              { statusCode: 0, cause: toError(parseError) }
-            );
-          }
-        } catch (error: unknown) {
-          const isLastAttempt = attempt === retryAttempts;
-
-          const statusCode = extractStatusCode(error);
-          const message = extractMessage(error);
-
-          if (isRefused(error)) {
-            throw error;
-          }
-
-          if (statusCode && !this.shouldRetry(statusCode)) {
-            this.logger.warn(`HTTP Request failed with client error ${statusCode}: ${url}`);
-            throw error;
-          }
-
-          if (isLastAttempt) {
-            this.logger.error(`HTTP Request failed after ${retryAttempts + 1} attempts: ${url} - ${message}`);
-            throw error;
-          }
-
-          // Exponential backoff with jitter
-          const baseDelay = options.retryDelay || 1000;
-          const delay = baseDelay * Math.pow(2, attempt) + Math.random() * 1000;
-
-          this.logger.warn(`HTTP Request failed (attempt ${attempt + 1}), retrying in ${delay}ms: ${url} - ${message}`);
-          await this.delay(delay);
+          const jsonData = JSON.parse(data) as T;
+          this.logger.debug(`HTTP Request successful: ${url} (${data.length} chars)`);
+          return jsonData;
+        } catch (parseError) {
+          // JSON parse error - don't retry
+          throw new NetworkError(
+            `Invalid JSON response from ${url}`,
+            { statusCode: 0, cause: toError(parseError) }
+          );
         }
-      }
-
-      throw new NetworkError('Unexpected error in retry loop');
-    });
+      })
+    );
   }
 
   async fetchText(url: string, options: RequestOptions = {}): Promise<string> {
@@ -203,46 +224,14 @@ export class HttpClient {
 
     const cacheKey = this.buildCacheKey(url, headers);
 
-    return this.deduplicator.fetch(cacheKey, async () => {
-      for (let attempt = 0; attempt <= retryAttempts; attempt++) {
-        try {
-          this.logger.debug(`HTTP Text Request attempt ${attempt + 1}/${retryAttempts + 1}: ${url}`);
+    return this.deduplicator.fetch(cacheKey, () =>
+      this.withRetries('HTTP Text Request', url, retryAttempts, options.retryDelay, async () => {
+        const data = await this.makeRequest(url, { timeout, headers });
 
-          const data = await this.makeRequest(url, { timeout, headers });
-
-          this.logger.debug(`HTTP Text Request successful: ${url} (${data.length} chars)`);
-          return data;
-        } catch (error: unknown) {
-          const isLastAttempt = attempt === retryAttempts;
-
-          const statusCode = extractStatusCode(error);
-          const message = extractMessage(error);
-
-          if (isRefused(error)) {
-            throw error;
-          }
-
-          if (statusCode && !this.shouldRetry(statusCode)) {
-            this.logger.warn(`HTTP Text Request failed with client error ${statusCode}: ${url}`);
-            throw error;
-          }
-
-          if (isLastAttempt) {
-            this.logger.error(`HTTP Text Request failed after ${retryAttempts + 1} attempts: ${url} - ${message}`);
-            throw error;
-          }
-
-          // Exponential backoff with jitter
-          const baseDelay = options.retryDelay || 1000;
-          const delay = baseDelay * Math.pow(2, attempt) + Math.random() * 1000;
-
-          this.logger.warn(`HTTP Text Request failed (attempt ${attempt + 1}), retrying in ${delay}ms: ${url} - ${message}`);
-          await this.delay(delay);
-        }
-      }
-
-      throw new NetworkError('Unexpected error in retry loop');
-    });
+        this.logger.debug(`HTTP Text Request successful: ${url} (${data.length} chars)`);
+        return data;
+      })
+    );
   }
 
   /**
@@ -428,7 +417,7 @@ export class HttpClient {
       'User-Agent': 'VSCode-GitLabComponentHelper',
       ...options.headers
     };
-    const { timeout } = this.limitsFor(options);
+    const { timeout, retryAttempts } = this.limitsFor(options);
 
     const all: T[] = [];
     let page = 1;
@@ -438,10 +427,13 @@ export class HttpClient {
       pageUrl.searchParams.set('per_page', String(perPage));
       pageUrl.searchParams.set('page', String(page));
 
-      const { body, headers: responseHeaders } = await this.makeRequestWithHeaders(pageUrl.toString(), {
-        timeout,
-        headers
-      });
+      const { body, headers: responseHeaders } = await this.withRetries(
+        'HTTP Request',
+        pageUrl.toString(),
+        retryAttempts,
+        options.retryDelay,
+        () => this.makeRequestWithHeaders(pageUrl.toString(), { timeout, headers })
+      );
 
       let items: T[];
       try {
