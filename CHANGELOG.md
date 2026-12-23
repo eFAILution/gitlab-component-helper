@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.25.9](https://github.com/eFAILution/gitlab-component-helper/compare/0.24.0...0.25.9) (2026-12-23)
+
+### Bug Fixes
+
+* **browser:** warn when a source only partly loaded, and retry sooner ([#458](https://github.com/eFAILution/gitlab-component-helper/issues/458)) ([841fb71](https://github.com/eFAILution/gitlab-component-helper/commit/841fb719e864ddeef8fdd979009f679c1d412fd3)), closes [#457](https://github.com/eFAILution/gitlab-component-helper/issues/457)
+* **cache:** refetch when componentSources changed since the cache was saved ([#455](https://github.com/eFAILution/gitlab-component-helper/issues/455)) ([a19d48b](https://github.com/eFAILution/gitlab-component-helper/commit/a19d48bc73b576a6cbb89a89324c88337b2fb0cd)), closes [#332](https://github.com/eFAILution/gitlab-component-helper/issues/332)
+* **catalog:** report projects that fail during a group listing ([#456](https://github.com/eFAILution/gitlab-component-helper/issues/456)) ([5224340](https://github.com/eFAILution/gitlab-component-helper/commit/5224340602c41615dfce3b3b75622a3a08ebcd97)), closes [#428](https://github.com/eFAILution/gitlab-component-helper/issues/428)
+* **config:** replace default component sources that load nothing ([#453](https://github.com/eFAILution/gitlab-component-helper/issues/453)) ([12dce7d](https://github.com/eFAILution/gitlab-component-helper/commit/12dce7d1f16470f902f87c07e33e168c769561e1)), closes [#331](https://github.com/eFAILution/gitlab-component-helper/issues/331)
+
 # [0.24.0](https://github.com/eFAILution/gitlab-component-helper/compare/0.22.0...0.24.0) (2026-12-15)
 
 ### Bug Fixes
