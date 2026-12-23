@@ -1,0 +1,63 @@
+# Decision record for issue #469. How to fill it in: AGENTS.md, "Issues, branches, and records".
+version: '2.0'
+decisions:
+  ADR-469:
+    title: "Tell gitlab-ci-check users when a new version is out"
+    date: '2026-12-23'
+    status: accepted
+    context: |-
+      Issue #469. gitlab-ci-check is installed once and then left alone, so
+      people keep running old versions and miss fixes. Nothing in the CLI
+      says a newer one exists.
+
+      The constraints:
+
+      - The published CLI has no runtime dependencies.
+      - It runs in CI job logs, where extra output is noise, and in
+        pre-commit hooks and editors, where a slow start is a cost.
+      - Today it contacts only GitLab hosts the user allowed, and GitHub when
+        --install-shellcheck is given. A lookup on npm is a new one nobody
+        asked for, so it must send nothing about the user or the project.
+    decision: |-
+      After the results and notes, print one line on stderr when npm's
+      `latest` tag is newer than the running version. src/cli/updateCheck.ts
+      does it with an injected fetch, clock and storage.
+
+      - It runs only when stdout and stderr are terminals, CI is unset (or 0
+        or false), the version is a plain X.Y.Z, and neither
+        --no-update-check, GCH_NO_UPDATE_CHECK nor NO_UPDATE_NOTIFIER is
+        set. Otherwise there is no network call and no file access.
+      - It starts at the beginning of check(), in parallel with the real work,
+        and the end of the run waits at most 500 ms more before aborting it.
+      - It asks registry.npmjs.org at most about once a day (an hour after a
+        failure) and keeps the answer and the notice state in the CLI's cache
+        directory. Only a plain X.Y.Z from the registry is accepted, since the
+        value is printed to a terminal.
+      - The notice shows once per version, with a reminder after seven days.
+        The command matches how the CLI was started (npx, a package script,
+        or a global install), from npm_command.
+      - Nothing in it can throw, change the exit code or leave an unhandled
+        rejection.
+    rationale:
+      - The check overlaps the file checks, so it costs nothing on most runs and half a second at worst.
+      - Silent in CI and in pipes, so job logs and tools that parse output are untouched.
+      - The request is a plain GET with no headers of ours, so nothing about the user or project leaves the machine.
+    alternatives_considered:
+      - name: An Oh My Zsh style prompt that asks the user to update
+        rejected_because: It blocks a linter that may run in a hook or an editor.
+      - name: The update-notifier package
+        rejected_because: The CLI has no dependencies, and this is a small amount of code.
+      - name: A detached background process
+        rejected_because: It leaves a process behind, and the first run learns nothing.
+      - name: Print the notice in CI too
+        rejected_because: It is noise in job logs that nobody reads.
+    consequences:
+      positive:
+        - Users on old versions hear about a new one without doing anything.
+        - Off with one option or variable, and never on in CI.
+      negative:
+        - The CLI now contacts registry.npmjs.org, at most about once a day.
+        - A slow registry can add up to half a second to a terminal run, about once a day, or once an hour while it can't be reached.
+    references:
+      - src/cli/updateCheck.ts
+      - packages/cli/README.md
