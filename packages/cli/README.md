@@ -199,7 +199,7 @@ gitlab-ci-check 0.28.0 is out (you have 0.26.0). Run: npm install -g gitlab-ci-c
 The command matches how you started the CLI: `npx gitlab-ci-check@latest` under `npx`, `npm install -D gitlab-ci-check@latest` in a package script, `npm install -g gitlab-ci-check@latest` otherwise.
 
 - It shows once per version, with a reminder after a week.
-- It never runs when `CI` is set, or when stdout or stderr isn't a terminal. In a job log you see nothing.
+- It never runs in CI (`CI` set to anything but `0` or `false`), or when stdout or stderr isn't a terminal. In a job log you see nothing.
 - It asks registry.npmjs.org for the `latest` tag at most about once a day, and waits at most half a second for the answer. The request carries nothing about you, your project or your files.
 - It never changes the exit code. If the lookup fails, the CLI says nothing and tries again in an hour.
 - Turn it off with `--no-update-check`, or set `GCH_NO_UPDATE_CHECK` or `NO_UPDATE_NOTIFIER` to any non-empty value.

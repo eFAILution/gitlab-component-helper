@@ -213,4 +213,25 @@ suite('CLI bundle', function () {
     assert.doesNotMatch(env, /GITLAB_TOKEN|GCH_TOKEN/);
     assert.ok(!`${stdout}${stderr}${env}`.includes(TOKEN));
   });
+
+  test('prints the update notice on stderr after the results, without changing the exit code', () => {
+    // Stands in for a terminal and for npm, since a spawned process has neither.
+    const preload = join(base, 'terminal.js');
+    writeFileSync(preload, [
+      'process.stdout.isTTY = process.stderr.isTTY = true;',
+      `globalThis.fetch = async () => new Response('{"latest":"999.0.0"}');`,
+      '',
+    ].join('\n'));
+    const inTerminal = (cache: string, args: string[] = [], env: NodeJS.ProcessEnv = {}) =>
+      run(['--no-color', '--cache-dir', join(base, cache), ...args], { NODE_OPTIONS: `--require "${preload}"`, ...env });
+
+    const first = inTerminal('notice');
+    assert.match(first.stderr, /gitlab-ci-check 999\.0\.0 is out \(you have \d+\.\d+\.\d+\)\. Run: npm install -g gitlab-ci-check@latest\n$/);
+    assert.doesNotMatch(first.stdout, /999\.0\.0/);
+    assert.equal(first.code, 1);
+    assert.doesNotMatch(inTerminal('notice').stderr, /999\.0\.0/, 'told once');
+
+    assert.doesNotMatch(inTerminal('off', ['--no-update-check']).stderr, /999\.0\.0/);
+    assert.doesNotMatch(inTerminal('ci', [], { CI: 'true' }).stderr, /999\.0\.0/);
+  });
 });
