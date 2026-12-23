@@ -175,6 +175,8 @@ export function createProgram(version: string, cwd: string) {
     // Not .env(): commander would treat FORCE_COLOR=0 as set. colorFromEnv reads both variables as Node does.
     .addOption(new Option('--color', 'force colour in stylish output (default: on for a terminal) (env: FORCE_COLOR)'))
     .addOption(new Option('--no-color', 'turn colour off (env: NO_COLOR)'))
+    // Not .env() either: =0 or empty must not count as set. updateCheckEnabled reads both variables.
+    .addOption(new Option('--no-update-check', 'don\'t look up a newer version on npm (env: GCH_NO_UPDATE_CHECK, NO_UPDATE_NOTIFIER; never done when CI is set or output is piped)'))
     .addOption(new Option('--config <json>', 'settings as JSON, keyed without the gitlabComponentHelper. prefix').env('GCH_CONFIG_JSON'))
     .addOption(new Option('--log-level <level>', `stderr log level: ${LOG_LEVELS.join(', ')}, in any case`).argParser(parseLogLevel).env('GCH_LOG_LEVEL'))
     .addOption(new Option('--cache-dir <dir>', 'component cache directory').env('GCH_CACHE_DIR'))
