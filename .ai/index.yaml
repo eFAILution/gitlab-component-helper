@@ -75,7 +75,6 @@ keys:
   - compilation_errors
   - component_not_loading
   - demo_gif_recording_fails
-  - empty_changelog_conventionalcommits_v10
   - extension_not_activating
   - hover_not_working
   - release_failure

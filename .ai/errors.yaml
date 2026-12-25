@@ -1,490 +1,130 @@
+version: '2.0'
+# One entry per problem: what you see (symptom), then each cause with its solution.
 errors:
   component_not_loading:
-    symptoms:
-    - Component browser shows no components
-    - Autocomplete not working
-    - Hover not showing documentation
+    symptom: Component browser is empty; no autocomplete; no documentation on hover
     causes:
     - cause: No component sources configured
-      solution:
-        steps:
-        - Open VS Code settings
-        - Search for 'gitlabComponentHelper.componentSources'
-        - Add component sources array
-        example: "\"gitlabComponentHelper.componentSources\": [\n  {\n    \"name\"\
-          : \"OpenTofu\",\n    \"path\": \"components/opentofu\",\n    \"gitlabInstance\"\
-          : \"gitlab.com\"\n  }\n]\n"
-    - cause: Cache not initialized
-      solution:
-        command: 'GitLab Components: Update Cache'
-        location: Command Palette (Ctrl+Shift+P)
-    - cause: File language mode not YAML
-      solution:
-        steps:
-        - Check bottom-right status bar
-        - Click language selector
-        - Choose 'YAML' or 'GitLab CI'
-    symptom: Component browser shows no components; Autocomplete not working; Hover
-      not showing documentation
-    common_causes:
-    - No component sources configured
-    - Cache not initialized
-    - File language mode not YAML
-    solutions:
-    - steps:
-      - Open VS Code settings
-      - Search for 'gitlabComponentHelper.componentSources'
-      - Add component sources array
-      example: "\"gitlabComponentHelper.componentSources\": [\n  {\n    \"name\":\
-        \ \"OpenTofu\",\n    \"path\": \"components/opentofu\",\n    \"gitlabInstance\"\
-        : \"gitlab.com\"\n  }\n]\n"
-    - command: 'GitLab Components: Update Cache'
-      location: Command Palette (Ctrl+Shift+P)
-    - steps:
-      - Check bottom-right status bar
-      - Click language selector
-      - Choose 'YAML' or 'GitLab CI'
+      solution: >-
+        Run "GitLab Components: Add Component Project/Group", or set gitlabComponentHelper.componentSources to
+        [{"name": "OpenTofu", "path": "components/opentofu", "gitlabInstance": "gitlab.com"}]
+    - cause: Cache not filled yet
+      solution: 'Run "GitLab Components: Update Cache"'
+    - cause: The file's language isn't YAML
+      solution: Click the language name in the status bar and choose YAML
+    - cause: The file isn't one the extension reads
+      solution: It reads *.gitlab-ci.yml and YAML files under .gitlab/. Add others to gitlabComponentHelper.additionalFileGlobs
   authentication_failed:
-    symptoms:
-    - 'Error: 401 Unauthorized'
-    - Private components not loading
-    - API rate limit exceeded
+    symptom: 401 Unauthorized; private components not loading
     causes:
-    - cause: Missing or invalid GitLab token
-      solution:
-        steps:
-        - 'Run command: GitLab Components: Add Component Project/Group'
-        - Enter GitLab instance URL
-        - Enter project/group path
-        - Provide valid Personal Access Token
-        token_scopes:
-        - read_api
-        - read_repository
-    - cause: Token expired
-      solution:
-        steps:
-        - "Generate new token in GitLab (User Settings \u2192 Access Tokens)"
-        - 'Re-run: GitLab Components: Add Component Project/Group'
-        - Update with new token
-    symptom: 'Error: 401 Unauthorized; Private components not loading; API rate limit
-      exceeded'
-    common_causes:
-    - Missing or invalid GitLab token
-    - Token expired
-    solutions:
-    - steps:
-      - 'Run command: GitLab Components: Add Component Project/Group'
-      - Enter GitLab instance URL
-      - Enter project/group path
-      - Provide valid Personal Access Token
-      token_scopes:
-      - read_api
-      - read_repository
-    - steps:
-      - "Generate new token in GitLab (User Settings \u2192 Access Tokens)"
-      - 'Re-run: GitLab Components: Add Component Project/Group'
-      - Update with new token
+    - cause: Token missing, invalid, or expired
+      solution: >-
+        Create a GitLab personal access token with the read_api scope, then run "GitLab Components: Add Component
+        Project/Group" and enter it
   compilation_errors:
-    symptoms:
-    - TypeScript errors during build
-    - npm run compile fails
+    symptom: npm run compile fails; TypeScript errors during build
     causes:
     - cause: Type mismatch
-      solution:
-        command: npm run check-types
-        fix: Check tsconfig.json and fix type annotations
-    - cause: Missing dependencies
-      solution:
-        command: npm install
-    - cause: Node version incompatible
-      solution:
-        requirement: Node.js >=22.0.0
-        check: node --version
-        fix: Install Node.js 22 or higher
-    symptom: TypeScript errors during build; npm run compile fails
-    common_causes:
-    - Type mismatch
-    - Missing dependencies
-    - Node version incompatible
-    solutions:
-    - command: npm run check-types
-      fix: Check tsconfig.json and fix type annotations
-    - command: npm install
-    - requirement: Node.js >=22.0.0
-      check: node --version
-      fix: Install Node.js 22 or higher
+      solution: Run npm run check-types and fix what it reports
+    - cause: Missing or outdated dependencies
+      solution: Run npm ci
+    - cause: Node.js older than 22
+      solution: Check with node --version and install Node.js 22 or later
   test_failures:
-    symptoms:
-    - npm test fails
-    - Tests timing out
+    symptom: npm test fails or times out; bundle and webview asset tests are skipped
     causes:
-    - cause: VS Code test environment not set up
-      solution:
-        steps:
-        - Ensure @vscode/test-electron is installed
-        - Check .mocharc.cjs configuration
-        - 'Run: npm test (Mocha unit suite, faster)'
-    - cause: Mock data out of date
-      solution:
-        location: tests/fixtures/mock-data.json
-        action: Update mock data to match current API responses
-    - cause: Test timeout
-      solution:
-        config: Increase timeout in test file
-        code: this.timeout(5000);
-    symptom: npm test fails; Tests timing out
-    common_causes:
-    - VS Code test environment not set up
-    - Mock data out of date
-    - Test timeout
-    solutions:
-    - steps:
-      - Ensure @vscode/test-electron is installed
-      - Check .mocharc.cjs configuration
-      - 'Run: npm test (Mocha unit suite, faster)'
-    - location: tests/fixtures/mock-data.json
-      action: Update mock data to match current API responses
-    - config: Increase timeout in test file
-      code: this.timeout(5000);
+    - cause: npx mocha ran before anything was built, so the tests that read the built files are skipped
+      solution: Run npm test, which compiles first
+    - cause: A test runs longer than 5 seconds, the timeout in .mocharc.cjs
+      solution: Call this.timeout(<ms>) in that test, inside a function () callback
+    - cause: npm run test:extension-host can't start VS Code
+      solution: Run it outside the command sandbox. npm test needs no VS Code
   extension_not_activating:
-    symptoms:
-    - Extension commands not available
-    - No autocomplete or hover
-    - Extension not in Extensions list
+    symptom: Extension commands missing; no autocomplete or hover
     causes:
     - cause: Extension not compiled
-      solution:
-        command: npm run compile
-    - cause: Activation events not triggered
-      solution:
-        check:
-        - Open a .gitlab-ci.yml file
-        - 'Or run: GitLab Components: Browse Components'
-        activation_events:
-        - onLanguage:yaml
-        - onLanguage:gitlab-ci
-        - workspaceContains:.gitlab-ci.yml
-    - cause: Extension crash on activation
-      solution:
-        steps:
-        - "Check: View \u2192 Output \u2192 GitLab Component Helper"
-        - Look for error stack traces
-        - Check VS Code version (>=1.120.0 required)
-    symptom: Extension commands not available; No autocomplete or hover; Extension
-      not in Extensions list
-    common_causes:
-    - Extension not compiled
-    - Activation events not triggered
-    - Extension crash on activation
-    solutions:
-    - command: npm run compile
-    - check:
-      - Open a .gitlab-ci.yml file
-      - 'Or run: GitLab Components: Browse Components'
-      activation_events:
-      - onLanguage:yaml
-      - onLanguage:gitlab-ci
-      - workspaceContains:.gitlab-ci.yml
-    - steps:
-      - "Check: View \u2192 Output \u2192 GitLab Component Helper"
-      - Look for error stack traces
-      - Check VS Code version (>=1.120.0 required)
+      solution: Run npm run compile
+    - cause: Nothing activated it
+      solution: Open a YAML file, or a folder that contains .gitlab-ci.yml
+    - cause: It crashed on activation
+      solution: >-
+        Look for a stack trace in View → Output → GitLab Component Helper, and check that VS Code is 1.120.0 or later
+        (code --version)
   cache_issues:
-    symptoms:
-    - Stale component data
-    - Components not updating
-    - Cache errors in output
+    symptom: Old component data; new components or versions don't show up
     causes:
-    - cause: Cache needs refresh
-      solution:
-        command: 'GitLab Components: Update Cache'
-        note: Forces fresh fetch from GitLab
-    - cause: Corrupted cache
-      solution:
-        command: 'GitLab Components: Reset Cache'
-        warning: Clears all cached data (requires confirmation)
-    - cause: Cache time too long
-      solution:
-        setting: gitlabComponentHelper.cacheTime
-        default: 3600
-        recommendation: Lower for frequently changing components
-    symptom: Stale component data; Components not updating; Cache errors in output
-    common_causes:
-    - Cache needs refresh
-    - Corrupted cache
-    - Cache time too long
-    solutions:
-    - command: 'GitLab Components: Update Cache'
-      note: Forces fresh fetch from GitLab
-    - command: 'GitLab Components: Reset Cache'
-      warning: Clears all cached data (requires confirmation)
-    - setting: gitlabComponentHelper.cacheTime
-      default: 3600
-      recommendation: Lower for frequently changing components
+    - cause: Cache needs a refresh
+      solution: 'Run "GitLab Components: Update Cache"'
+    - cause: Cache is corrupted
+      solution: 'Run "GitLab Components: Reset Cache". It asks first, then clears all cached data'
+    - cause: Components change more often than the cache expires
+      solution: Lower gitlabComponentHelper.cacheTime (seconds, default 3600)
   api_rate_limiting:
-    symptoms:
-    - 'Error: 429 Too Many Requests'
-    - Components loading slowly
-    - Timeout errors
+    symptom: 429 Too Many Requests; components load slowly; timeouts
     causes:
-    - cause: Too many API requests
-      solution:
-        settings:
-        - setting: gitlabComponentHelper.batchSize
-          default: 5
-          recommendation: Lower to 3 for rate-limited instances
-        - setting: gitlabComponentHelper.retryAttempts
-          default: 3
-          recommendation: Lower to 2 to fail faster
-    - cause: No authentication token
-      solution:
-        note: Authenticated requests have higher rate limits
-        action: 'Add GitLab token via: GitLab Components: Add Component Project/Group'
-    symptom: 'Error: 429 Too Many Requests; Components loading slowly; Timeout errors'
-    common_causes:
-    - Too many API requests
-    - No authentication token
-    solutions:
-    - settings:
-      - setting: gitlabComponentHelper.batchSize
-        default: 5
-        recommendation: Lower to 3 for rate-limited instances
-      - setting: gitlabComponentHelper.retryAttempts
-        default: 3
-        recommendation: Lower to 2 to fail faster
-    - note: Authenticated requests have higher rate limits
-      action: 'Add GitLab token via: GitLab Components: Add Component Project/Group'
+    - cause: Too many requests at once
+      solution: Lower gitlabComponentHelper.batchSize (default 5) to 3, and gitlabComponentHelper.retryAttempts (default 3) to 2
+    - cause: No token, so GitLab applies its lower limit
+      solution: 'Add a token with "GitLab Components: Add Component Project/Group"'
   hover_not_working:
-    symptoms:
-    - No documentation on hover
-    - Hover shows generic info only
+    symptom: No documentation on hover, or only basic details
     causes:
-    - cause: Not hovering on component URL
-      solution:
-        correct_format: 'component: https://gitlab.com/project/path@version'
-        location: Hover over the URL part
-    - cause: Component not in cache
-      solution:
-        command: 'GitLab Components: Update Cache'
-    - cause: README.md not found in component
-      solution:
-        note: Component needs README.md or template.yml for docs
-        fallback: Shows basic component info if available
-    symptom: No documentation on hover; Hover shows generic info only
-    common_causes:
-    - Not hovering on component URL
-    - Component not in cache
-    - README.md not found in component
-    solutions:
-    - correct_format: 'component: https://gitlab.com/project/path@version'
-      location: Hover over the URL part
-    - command: 'GitLab Components: Update Cache'
-    - note: Component needs README.md or template.yml for docs
-      fallback: Shows basic component info if available
+    - cause: The pointer isn't on the component reference
+      solution: 'Hover over the value, as in component: gitlab.com/group/project/deploy@1.0.0'
+    - cause: Component not in the cache
+      solution: 'Run "GitLab Components: Update Cache"'
+    - cause: The component has no description
+      solution: Add spec:description, a comment at the top of the template, or a README.md
   autocomplete_not_triggering:
-    symptoms:
-    - No suggestions when typing
-    - Autocomplete dropdown empty
+    symptom: No suggestions while typing, or an empty list
     causes:
-    - cause: Wrong trigger character
-      solution:
-        triggers:
-        - Type 'component:' followed by space
-        - Type '@' after component URL for versions
-        example: 'component: gitlab.com/path@'
-    - cause: Language mode not YAML
-      solution:
-        check: Bottom-right status bar should show 'YAML' or 'GitLab CI'
-    - cause: Position in wrong YAML context
-      solution:
-        correct_context: Must be in 'include:' block with 'component:' key
-    symptom: No suggestions when typing; Autocomplete dropdown empty
-    common_causes:
-    - Wrong trigger character
-    - Language mode not YAML
-    - Position in wrong YAML context
-    solutions:
-    - triggers:
-      - Type 'component:' followed by space
-      - Type '@' after component URL for versions
-      example: 'component: gitlab.com/path@'
-    - check: Bottom-right status bar should show 'YAML' or 'GitLab CI'
-    - correct_context: Must be in 'include:' block with 'component:' key
+    - cause: Nothing typed that starts it
+      solution: "Type 'component:' and a space, or '@' after the component path for versions"
+    - cause: The file's language isn't YAML
+      solution: The status bar should show YAML
+    - cause: The cursor is outside an include block
+      solution: "Suggestions appear on a 'component:' key under 'include:'"
   release_failure:
-    symptoms:
-    - Release not created on main
-    - Version not bumped
-    - CHANGELOG not updated
+    symptom: No new version after a merge
     causes:
-    - cause: Nobody dispatched the main release
-      solution:
-        note: 'A push to main never cuts a release (ADR-391). Actions -> Release -> Run workflow on main'
-    - cause: Release workflow verify job failed
-      solution:
-        note: CI or Security Hardening hasn't succeeded on the main commit yet. Wait for both, or fix the failure, then dispatch Release again
-    - cause: 'Workflows skipped: the commit message contains [skip ci]'
-      solution:
-        note: GitHub skips every workflow when [skip ci] appears anywhere in the message, including the body. Push another commit, or keep merge bodies free of the release commit list
-    - cause: Commit message format wrong
-      solution:
-        format: 'type(scope): description'
-        examples:
-        - 'feat: add new feature'
-        - 'fix: resolve bug'
-        - 'docs: update README'
-        reference: .release-it.json
-    - cause: No releasable commits
-      solution:
-        note: Only feat, fix, and breaking changes trigger releases
-        types: chore, docs, style don't trigger version bump
-    - cause: GitHub token missing
-      solution:
-        check: GitHub Actions secrets
-        required: GITHUB_TOKEN (automatic) or GH_TOKEN
-    symptom: Release not created on push to main; Version not bumped; CHANGELOG not
-      updated
-    common_causes:
-    - Commit message format wrong
-    - No releasable commits
-    - GitHub token missing
-    solutions:
-    - format: 'type(scope): description'
-      examples:
-      - 'feat: add new feature'
-      - 'fix: resolve bug'
-      - 'docs: update README'
-      reference: .release-it.json
-    - note: Only feat, fix, and breaking changes trigger releases
-      types: chore, docs, style don't trigger version bump
-    - check: GitHub Actions secrets
-      required: GITHUB_TOKEN (automatic) or GH_TOKEN
-  empty_changelog_conventionalcommits_v10:
-    symptoms:
-    - Release changelog renders empty (version header only, no sections/entries)
-    - Dependabot repeatedly proposes conventional-changelog-conventionalcommits v10
-    causes:
-    - cause: conventional-changelog-conventionalcommits v10 replaced Handlebars template
-        strings with render functions (@conventional-changelog/template) that require
-        conventional-changelog-writer@9. The release toolchain pins the older Handlebars
-        writer transitively via @release-it/conventional-changelog@11 (conventional-changelog@7
-        -> writer@8) and expects the conventionalcommits family at ^9.3.1. writer@8
-        handed v10 render functions compiles to nothing.
-      solution:
-        note: This repo uses the angular preset (.release-it.json), and the top-level
-          conventional-changelog-conventionalcommits dep is dev-only and unused by
-          the changelog path, so it is not directly affected today. It is held at
-          v9 to honor the org-wide lesson and guard against a future preset switch.
-        steps:
-        - Keep conventional-changelog-conventionalcommits at ^9.3.1 in package.json
-        - Dependabot ignores its version-update:semver-major (.github/dependabot.yml)
-        - Re-enable v10 once @release-it/conventional-changelog adopts the render-function
-          stack (conventional-changelog@8 / writer@9)
-        reference: .github/dependabot.yml + package.json; see huntridge-labs/argus#318
-    symptom: empty changelog|release preview shows only version header|no sections|dependabot
-      re-proposes conventionalcommits v10
-    common_causes:
-    - conventional-changelog-conventionalcommits v10 replaced Handlebars template
-      strings with render functions (@conventional-changelog/template) that require
-      conventional-changelog-writer@9. The release toolchain pins the older Handlebars
-      writer transitively via @release-it/conventional-changelog@11 (conventional-changelog@7
-      -> writer@8) and expects the conventionalcommits family at ^9.3.1. writer@8
-      handed v10 render functions compiles to nothing.
-    solutions:
-    - note: This repo uses the angular preset (.release-it.json), and the top-level
-        conventional-changelog-conventionalcommits dep is dev-only and unused by the
-        changelog path, so it is not directly affected today. It is held at v9 to
-        honor the org-wide lesson and guard against a future preset switch.
-      steps:
-      - Keep conventional-changelog-conventionalcommits at ^9.3.1 in package.json
-      - Dependabot ignores its version-update:semver-major (.github/dependabot.yml)
-      - Re-enable v10 once @release-it/conventional-changelog adopts the render-function
-        stack (conventional-changelog@8 / writer@9)
-      reference: .github/dependabot.yml + package.json; see huntridge-labs/argus#318
+    - cause: Nobody started the main release
+      solution: A push to main never releases (ADR-391). Run Actions → Release → Run workflow on main
+    - cause: The Release workflow's verify job failed
+      solution: Wait for CI and Security Hardening to pass on that main commit, or fix them, then run Release again
+    - cause: Nothing on beta to release
+      solution: >-
+        Beta only releases for feat, fix, perf, revert, or breaking commits (ADR-449). Check that the merged commit's
+        title reads "type(scope): description"
+    - cause: The commit message contains [skip ci]
+      solution: >-
+        GitHub skips every workflow when [skip ci] is anywhere in the message, body included. Push another commit, and
+        keep the release commit list out of merge bodies
   demo_gif_recording_fails:
-    symptom: npm run record in scripts/demo-gifs fails or produces a wrong-looking
-      GIF
+    symptom: npm run record in scripts/demo-gifs fails or produces a wrong-looking GIF
     causes:
-    - cause: listen EINVAL on .../1.13-main.sock or "IPC handle is longer than 103
-        chars"
-      solution: Point GCH_DEMO_DIR at a short folder named gch-demo*, e.g. /tmp/gch-demo2
-        (default /tmp/gch-demo). Other names are refused because the folder is wiped
-        on every run
-    - cause: 'mach_port_rendezvous ... Permission denied, or "Starting inspector failed:
-        operation not permitted"'
+    - cause: listen EINVAL on .../1.13-main.sock or "IPC handle is longer than 103 chars"
+      solution: >-
+        Point GCH_DEMO_DIR at a short folder named gch-demo*, e.g. /tmp/gch-demo2 (default /tmp/gch-demo). Other names
+        are refused because the folder is wiped on every run
+    - cause: 'mach_port_rendezvous ... Permission denied, or "Starting inspector failed: operation not permitted"'
       solution: Run outside the command sandbox; VS Code can't start inside it
-    - cause: VS Code never wrote DevToolsActivePort, or a stray instance from a crashed
-        run holds the profile
-      solution: pkill -9 -f "user-data-dir=${GCH_DEMO_DIR:-/tmp/gch-demo}/profile"
-        and run again
+    - cause: VS Code never wrote DevToolsActivePort, or a stray instance from a crashed run holds the profile
+      solution: pkill -9 -f "user-data-dir=${GCH_DEMO_DIR:-/tmp/gch-demo}/profile" and run again
     - cause: Command Palette did not highlight a command
-      solution: The command title changed in VS Code; update the name in the scene
-        or lib/vscode.mjs
+      solution: The command title changed in VS Code; update the name in the scene or lib/vscode.mjs
     - cause: An empty "Drag a view here" pane or a side bar shows up
-      solution: prepareScene hides side bars by checking visibility; check the .part.*
-        selectors still match
+      solution: prepareScene hides side bars by checking visibility; check the .part.* selectors still match
     - cause: Typing lands at the wrong indent or Enter accepts a suggestion
-      solution: Scenes rely on fixtures/settings.json (wordBasedSuggestions off) and
-        VS Code's YAML auto-indent; re-check those after a VS Code update
+      solution: >-
+        Scenes rely on fixtures/settings.json (wordBasedSuggestions off) and VS Code's YAML auto-indent; re-check those
+        after a VS Code update
     - cause: A webview element is never found
-      solution: Webviews are out-of-process frames that only attach while the script
-        is connected; open the panel inside the same run and use webviewFrame(page,
-        selector)
-    common_causes:
-    - listen EINVAL on .../1.13-main.sock or "IPC handle is longer than 103 chars"
-    - 'mach_port_rendezvous ... Permission denied, or "Starting inspector failed:
-      operation not permitted"'
-    - VS Code never wrote DevToolsActivePort, or a stray instance from a crashed run
-      holds the profile
-    - Command Palette did not highlight a command
-    - An empty "Drag a view here" pane or a side bar shows up
-    - Typing lands at the wrong indent or Enter accepts a suggestion
-    - A webview element is never found
-    solutions:
-    - Point GCH_DEMO_DIR at a short folder named gch-demo*, e.g. /tmp/gch-demo2 (default
-      /tmp/gch-demo). Other names are refused because the folder is wiped on every
-      run
-    - Run outside the command sandbox; VS Code can't start inside it
-    - pkill -9 -f "user-data-dir=${GCH_DEMO_DIR:-/tmp/gch-demo}/profile" and run again
-    - The command title changed in VS Code; update the name in the scene or lib/vscode.mjs
-    - prepareScene hides side bars by checking visibility; check the .part.* selectors
-      still match
-    - Scenes rely on fixtures/settings.json (wordBasedSuggestions off) and VS Code's
-      YAML auto-indent; re-check those after a VS Code update
-    - Webviews are out-of-process frames that only attach while the script is connected;
-      open the panel inside the same run and use webviewFrame(page, selector)
+      solution: >-
+        Webviews are out-of-process frames that only attach while the script is connected; open the panel inside the
+        same run and use webviewFrame(page, selector)
 debugging:
-  enable_debug_logs:
-    steps:
-    - Open VS Code settings
-    - 'Search: gitlabComponentHelper.logLevel'
-    - 'Set to: DEBUG'
-    - "View: Output \u2192 GitLab Component Helper"
-    note: Shows detailed operation logs
-  check_extension_state:
-    command: 'GitLab Components: Show Cache Status'
-    shows:
-    - Configured sources
-    - Cache statistics
-    - Last update time
-  test_providers:
-    command: 'GitLab Components: Test Providers'
-    purpose: Verify all providers are working correctly
-common_solutions:
-  reload_window:
-    when: After configuration changes
-    command: 'Developer: Reload Window'
-    key: Ctrl+R (in Command Palette)
-  clear_and_reinstall:
-    steps:
-    - rm -rf node_modules package-lock.json
-    - npm install
-    - npm run compile
-  check_vscode_version:
-    minimum: 1.120.0
-    command: code --version
-    upgrade: "Help \u2192 Check for Updates"
-  verify_node_version:
-    minimum: 22.0.0
-    command: node --version
-    install: https://nodejs.org/
-version: '2.0'
+  logs: Set gitlabComponentHelper.logLevel to DEBUG, then read View → Output → GitLab Component Helper
+  cache_state: '"GitLab Components: Show Cache Status" shows the component count, last update, and sources that failed'
+  providers: >-
+    gitlab-component-helper.testProviders runs hover and completion at the cursor and logs the result at INFO. It isn't
+    in the Command Palette, so bind it to a key
