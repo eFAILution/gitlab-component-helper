@@ -15,8 +15,8 @@ type CacheKeyFields = Pick<CachedComponent, 'gitlabInstance' | 'sourcePath' | 'n
 
 /**
  * Parses an expanded component URL (`https://host/group/project/name@ref`) into its cache identity. The instance is
- * the URL's `hostname`, matching how fetched components are stored. Everything after the first `@` is the ref, so refs
- * containing `/` survive intact.
+ * the URL's `host`, custom port included, matching how fetched components are stored. Everything after the first `@` is
+ * the ref, so refs containing `/` survive intact.
  *
  * @param componentUrl A component URL with any CI variables already expanded.
  * @returns The identity, or `null` when the URL doesn't parse or has no project segment before the component name.
@@ -39,7 +39,7 @@ export function parseComponentIdentity(componentUrl: string): ComponentIdentity 
   }
 
   return {
-    gitlabInstance: url.hostname,
+    gitlabInstance: url.host,
     sourcePath: segments.slice(0, -1).join('/'),
     name: segments[segments.length - 1],
     version,
