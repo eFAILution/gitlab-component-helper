@@ -11,7 +11,8 @@ import { isCleanSemver } from '../utils/semver';
 import type { SpecComponent } from './tools/getComponentSpec';
 
 export const SPEC_CACHE_KEY = 'mcp-spec-cache';
-const SPEC_CACHE_SCHEMA = 1;
+/** Bump when the parser reads specs differently: tag-pinned entries are never fetched again otherwise. */
+const SPEC_CACHE_SCHEMA = 2;
 /** Enough for a large monorepo's includes; the oldest entries go first past this. */
 export const MAX_SPEC_ENTRIES = 500;
 

@@ -123,6 +123,44 @@ job:
   });
 });
 
+suite('readSpecInputs: inputs with rules', () => {
+  const requiredWith = (definition: string): boolean =>
+    inputsByName(`spec:
+  inputs:
+    cloud:
+      default: aws
+    size:
+${definition}`)['size'].required;
+
+  test('an input with a default on any rule is optional, as GitLab treats it', () => {
+    assert.equal(requiredWith(`      rules:
+        - if: $[[ inputs.cloud ]] == "aws"
+          options: [small, large]
+          default: small
+        - options: [tiny]
+`), false);
+  });
+
+  test('`default: null` on a rule counts as a default', () => {
+    assert.equal(requiredWith(`      rules:
+        - if: $[[ inputs.cloud ]] == "aws"
+          default: null
+`), false);
+  });
+
+  test('an input whose rules only list options stays required', () => {
+    assert.equal(requiredWith(`      rules:
+        - options: [small, large]
+`), true);
+  });
+
+  test('rules that are not a list are ignored', () => {
+    assert.equal(requiredWith(`      rules:
+        default: small
+`), true);
+  });
+});
+
 suite('parseLocalIncludeText', () => {
   test('a local include whose jobs merge one anchor more than 100 times keeps its inputs', () => {
     const outcome = parseLocalIncludeText('templates/build.yml', `${SPEC}---\n${mergedJobs(150)}`, 'templates/build.yml');
