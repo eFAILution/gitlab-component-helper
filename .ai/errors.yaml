@@ -169,7 +169,7 @@ errors:
         steps:
         - "Check: View \u2192 Output \u2192 GitLab Component Helper"
         - Look for error stack traces
-        - Check VS Code version (>=1.102.0 required)
+        - Check VS Code version (>=1.120.0 required)
     symptom: Extension commands not available; No autocomplete or hover; Extension
       not in Extensions list
     common_causes:
@@ -188,7 +188,7 @@ errors:
     - steps:
       - "Check: View \u2192 Output \u2192 GitLab Component Helper"
       - Look for error stack traces
-      - Check VS Code version (>=1.102.0 required)
+      - Check VS Code version (>=1.120.0 required)
   cache_issues:
     symptoms:
     - Stale component data
@@ -353,7 +353,7 @@ errors:
       - 'feat: add new feature'
       - 'fix: resolve bug'
       - 'docs: update README'
-      reference: SEMANTIC_RELEASE.md
+      reference: .release-it.json
     - note: Only feat, fix, and breaking changes trigger releases
       types: chore, docs, style don't trigger version bump
     - check: GitHub Actions secrets
@@ -480,7 +480,7 @@ common_solutions:
     - npm install
     - npm run compile
   check_vscode_version:
-    minimum: 1.102.0
+    minimum: 1.120.0
     command: code --version
     upgrade: "Help \u2192 Check for Updates"
   verify_node_version:

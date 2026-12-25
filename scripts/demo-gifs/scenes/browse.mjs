@@ -11,7 +11,7 @@ export async function prepare(page) {
 const tabClose = (page, label) => page.locator(`.tab[aria-label^="${label}"] .tab-actions .action-label`).first();
 
 export async function perform(page) {
-  await runCommand(page, 'GitLab CI: Browse Components', { typeText: (t) => typeSlow(page, t, 45) });
+  await runCommand(page, 'GitLab Components: Browse Components', { typeText: (t) => typeSlow(page, t, 45) });
   const list = await webviewFrame(page, '#search');
   await sleep(1500);
   await clickOn(page, list.locator('#search'));
