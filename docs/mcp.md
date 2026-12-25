@@ -116,7 +116,7 @@ Settings are read in this order, and the first that sets a key wins:
 5. `<first root>/.vscode/settings.json`, the `gitlabComponentHelper.*` keys
 6. The extension's defaults
 
-The keys are the same as the [extension settings](../README.md#settings-reference). `gitlabToken` is refused
+The keys are the same as the [extension settings](settings.md). `gitlabToken` is refused
 everywhere: pass tokens through the environment.
 
 The two files inside the repository (4 and 5) may only set catalog and checking behavior: `componentSources`,
