@@ -185,6 +185,29 @@ suite('validateIncludes: component includes', () => {
     assert.deepStrictEqual(ranges, ['3:macos', '4:url', '5:os', '6:p']);
   });
 
+  test('points at the input itself, not at the same key nested in another value or in the next include', async () => {
+    const lines = [
+      'include:',
+      '  - inputs:',
+      '      stage:',
+      '        - name: a',
+      '          os: nested',
+      '      # os: commented',
+      '      os: first',
+      '    component: gitlab.com/group/proj/deploy@1.0.0',
+      '  - inputs:',
+      '      os: second',
+      '    component: gitlab.com/group/proj/deploy@1.0.0',
+      'job:',
+      '  inputs:',
+      '    os: a job input',
+    ];
+
+    const reported = (await validate(lines.join('\n'))).filter((finding) => finding.code === 'unknown-input');
+
+    assert.deepStrictEqual(reported.map(({ range }) => lines[range.line].trim()), ['os: first', 'os: second']);
+  });
+
   for (const inputs of ['st', '[stage]', '8080']) {
     test(`skips input checks while inputs is not a mapping: ${inputs}`, async () => {
       const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', `    inputs: ${inputs}`, ''].join('\n');
