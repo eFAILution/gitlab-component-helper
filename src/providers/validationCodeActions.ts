@@ -49,8 +49,7 @@ function replaceFix(
 
 /** Replacement candidates, the clear suggestion first (when there is one), then the rest closest first. */
 function rankedReplacements(metadata: UnknownInputMetadata): string[] {
-  const others = metadata.availableInputs.filter(name => name !== metadata.unknownInput);
-  const ranked = rankInputs(metadata.unknownInput, others);
+  const ranked = rankInputs(metadata.unknownInput, metadata.unusedInputs);
   return metadata.suggestion ? [metadata.suggestion, ...ranked.filter(name => name !== metadata.suggestion)] : ranked;
 }
 
@@ -72,13 +71,13 @@ function unknownInputFixes(
   });
   if (candidates.length <= MAX_REPLACEMENT_SUGGESTIONS) return replacements;
 
-  const showAllTitle = `Show all ${metadata.availableInputs.length} available inputs for '${metadata.componentName}'`;
+  const showAllTitle = `Show all ${candidates.length} unused inputs for '${metadata.componentName}'`;
   return [...replacements, commandFix(showAllTitle, SHOW_INPUT_SUGGESTIONS_COMMAND, [{
     type: 'replace',
     documentUri: document.uri.toString(),
     range: diagnostic.range,
     unknownInput: metadata.unknownInput,
-    availableInputs: metadata.availableInputs,
+    availableInputs: metadata.unusedInputs,
     componentInputs: metadata.componentInputs,
     componentName: metadata.componentName,
   }], diagnostic)];

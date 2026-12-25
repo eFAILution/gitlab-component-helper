@@ -47,8 +47,10 @@ export interface UnknownInputMetadata extends InputMetadataBase {
   code: 'unknown-input';
   /** The provided input that isn't recognised. */
   unknownInput: string;
-  /** Names of every valid input the component declares — used for QuickPick suggestions. */
+  /** Names of every valid input the component declares. */
   availableInputs: string[];
+  /** The available inputs this include doesn't set yet. A rename may only pick from these, or it would repeat a key. */
+  unusedInputs: string[];
   /** Full input declarations from the component spec — used for description/type/default rendering. */
   componentInputs: ComponentParameter[];
   /** Marks this as a single-input diagnostic so the code action only replaces this one input. */
