@@ -57,4 +57,4 @@ One-time setup on npmjs.com: add two trusted publishers to each package (`gitlab
 
 ## Local tooling
 
-The `npm run release:*` scripts and `scripts/` helpers (release-it wrappers plus `scripts/manual-release.js`) exist for local dry-runs and recovery. For example, `npm run release:main:dry` previews the next version and changelog without pushing. Day to day, the workflows above handle versioning. Reach for these only to verify or to bump manually.
+The `npm run release:*` scripts run release-it. `npm run release:beta:dry` and `npm run release:main:dry` preview the next version and changelog without changing anything. The workflows above do the real releases.

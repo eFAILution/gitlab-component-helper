@@ -51,7 +51,7 @@ dependencies:
   - esbuild: Fast bundling
   - mocha: Testing framework
   - husky: Git hooks
-  - semantic-release: Automated releases
+  - release-it: Version and changelog automation
 common_tasks:
   compile: npm run compile
   watch: npm run watch
