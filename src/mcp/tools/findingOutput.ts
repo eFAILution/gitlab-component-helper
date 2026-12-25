@@ -39,9 +39,9 @@ function editDistance(a: string, b: string): number {
   return previous[b.length];
 }
 
-/** The one declared input an unknown input is a near miss of, if there is exactly one. */
-export function likelyIntendedInput(unknown: string, available: readonly string[]): string | undefined {
-  const close = available.filter((name) => name.toLowerCase() === unknown.toLowerCase() || editDistance(name, unknown) <= MAX_TYPO_DISTANCE);
+/** The one candidate an unknown input is a near miss of, if there is exactly one. */
+export function likelyIntendedInput(unknown: string, candidates: readonly string[]): string | undefined {
+  const close = candidates.filter((name) => name.toLowerCase() === unknown.toLowerCase() || editDistance(name, unknown) <= MAX_TYPO_DISTANCE);
   return close.length === 1 ? close[0] : undefined;
 }
 
@@ -107,11 +107,10 @@ function suggestedEdits(finding: Finding, extra: Record<string, unknown>): Array
     title: cleanName(edit.title),
   }));
   const input = extra.input as string | undefined;
-  const available = extra.availableInputs as string[] | undefined;
   const { range } = finding;
   // Only when the range covers just the input name, so replacing it renames the key and nothing else.
-  if (finding.code === 'unknown-input' && input && available && range.endCol - range.startCol === input.length) {
-    const intended = likelyIntendedInput(input, available);
+  if (finding.metadata && 'unknownInput' in finding.metadata && input && range.endCol - range.startCol === input.length) {
+    const intended = likelyIntendedInput(input, cleanNames(finding.metadata.unusedInputs));
     if (intended) edits.push({ file: cleanPath(finding.file), range, newText: intended, title: `Rename input ${input} to ${intended}` });
   }
   if (finding.metadata && 'invalidInput' in finding.metadata && finding.metadata.suggestion !== undefined) {

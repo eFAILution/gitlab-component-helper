@@ -46,16 +46,9 @@ export function unknownInputRange(
   return { range: { line, startCol: inputIndex, endCol: inputIndex + providedInput.length }, isExact: true };
 }
 
-/**
- * The declared input an unknown one was clearly meant to be. Never one the include already provides, since renaming to
- * it would duplicate a key.
- */
-export function suggestedInput(
-  unknownInput: string,
-  declared: readonly ComponentParameter[],
-  provided: Record<string, unknown>
-): string | undefined {
-  return closestInput(unknownInput, declared.map((input) => input.name).filter((name) => !Object.prototype.hasOwnProperty.call(provided, name)));
+/** Names of the declared inputs the include doesn't set yet. */
+export function unusedInputsOf(declared: readonly ComponentParameter[], provided: Record<string, unknown>): string[] {
+  return declared.map((input) => input.name).filter((name) => !Object.prototype.hasOwnProperty.call(provided, name));
 }
 
 /**
@@ -108,13 +101,14 @@ export async function validateLocalInclude(
   if (!providedInputs) return;
   const componentInputs: ComponentParameter[] = component.parameters;
 
+  const unusedInputs = unusedInputsOf(componentInputs, providedInputs);
   for (const providedInput of Object.keys(providedInputs)) {
     if (componentInputs.some(p => p.name === providedInput)) {
       continue;
     }
     const placed = unknownInputRange(pass, includeIndex, providedInput, localPath);
     if (!placed) continue;
-    const suggestion = suggestedInput(providedInput, componentInputs, providedInputs);
+    const suggestion = closestInput(providedInput, unusedInputs);
 
     findings.push({
       code: 'unknown-input',
@@ -129,6 +123,7 @@ export async function validateLocalInclude(
         isLocalInclude: true,
         unknownInput: providedInput,
         availableInputs: componentInputs.map(p => p.name),
+        unusedInputs,
         componentInputs,
         currentInputOnly: true,
         ...(suggestion && placed.isExact ? { suggestion } : {}),

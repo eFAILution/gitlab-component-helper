@@ -62,6 +62,7 @@ suite('validateIncludes: local includes over tests/fixtures', () => {
           isLocalInclude: true,
           unknownInput: 'bogus_input',
           availableInputs: ['job_name', 'runner_tag', 'job_type', 'git_depth'],
+          unusedInputs: ['runner_tag', 'git_depth'],
           componentInputs: NX_TEST_INPUTS,
           currentInputOnly: true,
         },
@@ -128,6 +129,7 @@ suite('validateIncludes: local includes over tests/fixtures', () => {
       isLocalInclude: true,
       unknownInput: 'target_cluster',
       availableInputs: ['job_name', 'cluster', 'region'],
+      unusedInputs: ['cluster', 'region'],
       componentInputs: DEPLOY_INPUTS,
       currentInputOnly: true,
     });

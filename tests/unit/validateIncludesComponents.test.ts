@@ -65,6 +65,7 @@ suite('validateIncludes: component includes', () => {
           componentUrl: 'gitlab.com/group/proj/deploy@1.0.0',
           unknownInput: 'bogus',
           availableInputs: ['stage', 'env'],
+          unusedInputs: ['env'],
           componentInputs: DEPLOY_INPUTS,
           currentInputOnly: true,
         },

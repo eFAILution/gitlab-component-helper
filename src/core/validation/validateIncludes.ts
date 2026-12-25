@@ -14,7 +14,8 @@ import type { LocalIncludeOutcome } from '../localInclude';
 import { splitDocumentLines, wholeLineRange, type Finding } from './findings';
 import { findLineForComponent } from './includeLines';
 import { validateInputValues } from './validateInputValues';
-import { suggestedInput, validateLocalInclude, unknownInputRange } from './validateLocalInclude';
+import { closestInput } from './closestInputs';
+import { unknownInputRange, unusedInputsOf, validateLocalInclude } from './validateLocalInclude';
 import { COMPONENT_SCHEME_REGEX, matchComponentValue } from '../../utils/componentReference';
 
 const logger = Logger.getInstance();
@@ -273,6 +274,7 @@ function validateComponentInputs(
   }
   const componentInputs = component.parameters;
 
+  const unusedInputs = unusedInputsOf(componentInputs, providedInputs);
   for (const providedInput of Object.keys(providedInputs)) {
     if (componentInputs.some(p => p.name === providedInput)) {
       continue;
@@ -281,7 +283,7 @@ function validateComponentInputs(
     if (!placed) {
       continue;
     }
-    const suggestion = suggestedInput(providedInput, componentInputs, providedInputs);
+    const suggestion = closestInput(providedInput, unusedInputs);
     findings.push({
       code: 'unknown-input',
       severity: 'warning',
@@ -295,6 +297,7 @@ function validateComponentInputs(
         componentUrl: componentUrl,
         unknownInput: providedInput,
         availableInputs: componentInputs.map(p => p.name),
+        unusedInputs,
         componentInputs: componentInputs, // Include full input details for descriptions
         // Only include the current unknown input, not all provided inputs
         currentInputOnly: true,

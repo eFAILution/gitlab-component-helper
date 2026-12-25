@@ -1,5 +1,5 @@
 /**
- * The QuickPick behind "Show all N available inputs" and "Add all N missing inputs", for components with too many
+ * The QuickPick behind "Show all N unused inputs" and "Add all N missing inputs", for components with too many
  * inputs for individual quick fixes.
  */
 
@@ -15,6 +15,7 @@ export interface InputSuggestionArgs {
   documentUri: string;
   range: vscode.Range;
   unknownInput?: string;
+  /** The names to offer: the inputs a rename may use, or the missing ones to add. */
   availableInputs: string[];
   /** Full component-spec parameters, used to render descriptions/types alongside replacement suggestions. */
   componentInputs?: ComponentParameter[];
