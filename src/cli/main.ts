@@ -18,12 +18,13 @@ import { createComponentServices } from '../mcp/services';
 import { collectFiles, globBase } from '../mcp/tools/ciFiles';
 import { HANDOFF_ENV } from '../mcp/tokenHandoff';
 import { TOKEN_ENV_PREFIX, TOKEN_HOSTS_ENV, TOKENS_JSON_ENV } from '../mcp/adapters/secrets';
-import { resolveCacheDir } from '../mcp/adapters/storage';
+import { createFileStorage, resolveCacheDir } from '../mcp/adapters/storage';
 import { isShellcheckLevel, isShellcheckShell } from '../utils/shellcheckOutput';
 import { formatCodeQuality } from './formatters/codeQuality';
 import { formatStylish } from './formatters/stylish';
 import { checksNamed, colorFromEnv, createProgram, UsageError, type CliCheck, type CliOptions } from './program';
 import { runChecks, type FileResult, type RunResult } from './run';
+import { startUpdateCheck, updateCheckEnabled, type UpdateCheck } from './updateCheck';
 
 declare const GCH_VERSION: string | undefined;
 
@@ -268,23 +269,53 @@ function failed(result: RunResult, failOn: FindingSeverity): boolean {
 }
 
 /**
+ * Adds the custom port to a server host that came from a GitLab job: `CI_SERVER_HOST` never has one, `CI_SERVER_FQDN`
+ * does.
+ *
+ * @param serverHost - `--server-host`, or `CI_SERVER_HOST` when the option wasn't given.
+ * @param env - The process environment.
+ * @returns `CI_SERVER_FQDN` when it names the same server as `serverHost`, otherwise `serverHost`.
+ */
+export function serverHostWithPort(serverHost: string | undefined, env: NodeJS.ProcessEnv): string | undefined {
+  const fqdn = env.CI_SERVER_FQDN;
+  return serverHost && fqdn?.replace(/:\d+$/, '') === serverHost ? fqdn : serverHost;
+}
+
+/**
+ * Prints the update notice after the results and notes.
+ *
+ * @param update - The lookup started at the beginning of the run, if any.
+ */
+async function printUpdateNotice(update: UpdateCheck | undefined): Promise<void> {
+  const notice = await update?.finish();
+  if (notice) process.stderr.write(`${notice}\n`);
+}
+
+/**
  * The program's action: checks the files the command line selects, and writes the report to stdout, a Code Quality
  * report to `--code-quality-output-file`, and notes to stderr.
  *
  * @param patterns - The paths and globs from the command line.
- * @param opts - Parsed options.
+ * @param options - Parsed options.
  * @param checksNamed - Whether the checks came from `--checks`.
  * @param env - The process environment; token variables are removed from it.
+ * @param version - The running version, to look for a newer one; without it there is no update check.
  * @returns The exit code: 3 when a file couldn't be read, else 1 when a finding is at or above `--fail-on`, else 4
  * with `--strict` when a check couldn't run in full, else 0.
  * @throws {UsageError} For a command line that parses but can't run, such as a path that matches nothing.
  */
-export async function check(patterns: string[], opts: CliOptions, checksNamed: boolean, env: NodeJS.ProcessEnv): Promise<number> {
+export async function check(patterns: string[], options: CliOptions, checksNamed: boolean, env: NodeJS.ProcessEnv, version?: string): Promise<number> {
+  const opts = { ...options, serverHost: serverHostWithPort(options.serverHost, env) };
   const tokenVariables = takeTokenVariables(env);
   if (!existsSync(opts.root) || !statSync(opts.root).isDirectory()) throw new UsageError(`--root ${opts.root} is not a directory`);
   if (opts.installShellcheck && !opts.shellcheckChecksum && opts.shellcheckVersion !== DEFAULT_SHELLCHECK_VERSION) {
     throw new UsageError(`--shellcheck-version ${opts.shellcheckVersion} needs --shellcheck-checksum; only ${DEFAULT_SHELLCHECK_VERSION} has built-in checksums.`);
   }
+
+  // Started here, once the option errors are ruled out, so the lookup runs while the files are checked.
+  const update = version !== undefined && updateCheckEnabled({ enabled: opts.updateCheck, env, stdoutIsTTY: process.stdout.isTTY === true, stderrIsTTY: process.stderr.isTTY === true, version })
+    ? startUpdateCheck(version, env, { fetch, now: Date.now, storage: createFileStorage(resolveCacheDir(opts.cacheDir, env)) })
+    : undefined;
 
   // The CI variables describe the project being checked, not a project an absolute path outside --root points at.
   const root = realpathSync(opts.root);
@@ -326,6 +357,7 @@ export async function check(patterns: string[], opts: CliOptions, checksNamed: b
     await writeFile(file, formatCodeQuality(fromRepository(result.files, root)));
   }
   result.notes.forEach((note) => process.stderr.write(`${note}\n`));
+  await printUpdateNotice(update);
   if (result.unreadable.length > 0) return EXIT_INTERNAL;
   if (failed(result, opts.failOn)) return EXIT_FINDINGS;
   return opts.strict && (result.incomplete || selection.truncated) ? EXIT_INCOMPLETE : 0;
@@ -354,12 +386,13 @@ function exitCodeFor(error: unknown): number {
 
 if (require.main === module) {
   let code = 0;
-  createProgram(typeof GCH_VERSION === 'string' ? GCH_VERSION : '0.0.0-dev', process.cwd())
+  const version = typeof GCH_VERSION === 'string' ? GCH_VERSION : '0.0.0-dev';
+  createProgram(version, process.cwd())
     // Throw instead of exiting, so stdout drains first and parse errors get the usage exit code.
     .exitOverride()
     .action(async (patterns, opts, command) => {
       try {
-        code = await check(patterns, opts, checksNamed(command), process.env);
+        code = await check(patterns, opts, checksNamed(command), process.env, version);
       } catch (error) {
         if (error instanceof UsageError) command.error(error.message, { exitCode: EXIT_USAGE });
         throw error;

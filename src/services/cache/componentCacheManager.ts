@@ -26,7 +26,7 @@ import { createCoalescedWriter } from '../../utils/coalescedWriter';
 
 // Bump when the on-disk CachedComponent shape changes. Mismatched caches are discarded on load so the new fields can be
 // populated by re-fetching.
-export const CURRENT_CACHE_VERSION = '1.4.0';
+export const CURRENT_CACHE_VERSION = '1.7.0';
 
 /** Cache writes inside this window share one write to storage. */
 export const PERSIST_DEBOUNCE_MS = 2000;

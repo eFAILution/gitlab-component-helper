@@ -29,7 +29,10 @@ export interface ComponentParameter {
     default?: ParameterDefault;
     /**
      * Allowed values for the input, from the spec's `options:` field. When present, completion offers these as a
-     * choice rather than a free-text placeholder. Entries mirror the primitive shapes a default can take.
+     * choice rather than a free-text placeholder. Entries mirror the primitive shapes a default can take. For an input
+     * with `rules:`, every option any rule allows.
      */
     options?: Array<string | number | boolean>;
+    /** The pattern a `string` value must match, in RE2 syntax, from the spec's `regex:` field. */
+    regex?: string;
 }

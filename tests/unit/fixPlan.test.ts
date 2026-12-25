@@ -1,6 +1,8 @@
 // @mocha
 import * as assert from 'node:assert/strict';
-import { findInputsInsertPosition, planFixes, planMissingInputsEdit, type FixableItem } from '../../src/core/validation/fixPlan';
+import { parse } from 'yaml';
+import { countFixes, planFixes, planMissingInputsEdit, type FixableItem } from '../../src/core/validation/fixPlan';
+import { findInputsInsertPosition } from '../../src/core/validation/includeLines';
 import type { MissingRequiredInputMetadata } from '../../src/core/validation/metadata';
 
 const missing = (name: string, type = 'string', description = 'Desc'): MissingRequiredInputMetadata => ({
@@ -35,13 +37,13 @@ suite('fixPlan', () => {
 
   test('appends to an existing block without a header', () => {
     const edit = planMissingInputsEdit(WITH_INPUTS, 1, [missing('flag', 'boolean')]);
-    assert.equal(edit.newText, '      flag: true\n');
+    assert.equal(edit?.newText, '      flag: true\n');
   });
 
   test('planFixes renames only when a suggestion exists, and skips versions for fix-all', () => {
     const items: FixableItem[] = [
-      { range: { line: 3, startCol: 6, endCol: 10 }, metadata: { code: 'unknown-input', componentName: 'deploy', componentUrl: 'u', unknownInput: 'stag', availableInputs: [], componentInputs: [], currentInputOnly: true, suggestion: 'stage' } },
-      { range: { line: 4, startCol: 6, endCol: 9 }, metadata: { code: 'unknown-input', componentName: 'deploy', componentUrl: 'u', unknownInput: 'zzz', availableInputs: [], componentInputs: [], currentInputOnly: true } },
+      { range: { line: 3, startCol: 6, endCol: 10 }, metadata: { code: 'unknown-input', componentName: 'deploy', componentUrl: 'u', unknownInput: 'stag', availableInputs: [], unusedInputs: [], componentInputs: [], currentInputOnly: true, suggestion: 'stage' } },
+      { range: { line: 4, startCol: 6, endCol: 9 }, metadata: { code: 'unknown-input', componentName: 'deploy', componentUrl: 'u', unknownInput: 'zzz', availableInputs: [], unusedInputs: [], componentInputs: [], currentInputOnly: true } },
       { range: { line: 1, startCol: 40, endCol: 45 }, metadata: { code: 'outdated-component-version', componentUrl: 'u', currentVersion: '1.0.0', latestVersion: '2.0.0' } },
     ];
 
@@ -72,14 +74,60 @@ suite('fixPlan', () => {
     assert.equal(edits[0].newText.match(/inputs:/g)?.length, 1);
   });
 
+  test('planFixes does not add a required input that a rename already supplies', () => {
+    const rename: FixableItem = {
+      range: { line: 3, startCol: 6, endCol: 10 },
+      metadata: { code: 'unknown-input', componentName: 'deploy', componentUrl: 'gitlab.com/g/p/deploy@1.0.0', unknownInput: 'stag', availableInputs: ['stage'], unusedInputs: ['stage'], componentInputs: [], currentInputOnly: true, suggestion: 'stage' },
+    };
+    const add: FixableItem = { range: { line: 1, startCol: 0, endCol: 10 }, metadata: { ...missing('stage'), providedInputs: ['stag'] } };
+
+    assert.deepStrictEqual(planFixes(WITH_INPUTS, [rename, add], { includeVersionUpdates: false }), [{ ...rename.range, newText: 'stage' }]);
+  });
+
   test('adds a leading newline when appending to a file with no trailing newline', () => {
     const edit = planMissingInputsEdit(['include:', '  - component: gitlab.com/g/p/deploy@1.0.0'], 1, [missing('env')]);
-    assert.equal(edit.line, 2);
-    assert.ok(edit.newText.startsWith('\n    inputs:'), edit.newText);
+    assert.equal(edit?.line, 2);
+    assert.ok(edit?.newText.startsWith('\n    inputs:'), edit?.newText);
   });
 
   test('adds no leading newline when the file ends with a newline', () => {
     const edit = planMissingInputsEdit(['include:', '  - component: gitlab.com/g/p/deploy@1.0.0', ''], 1, [missing('env')]);
-    assert.ok(edit.newText.startsWith('    inputs:'), edit.newText);
+    assert.ok(edit?.newText.startsWith('    inputs:'), edit?.newText);
+  });
+
+  suite('adding a missing input keeps the YAML valid', () => {
+    /** The document after adding `region` to the include on the line that holds `marker`, or `null` when no fix is offered. */
+    function addRegion(text: string, marker = '/d.yml'): Record<string, unknown> | null {
+      const lines = text.split('\n');
+      const line = lines.findIndex((candidate) => candidate.includes(marker));
+      const item: FixableItem = { range: { line, startCol: 0, endCol: 1 }, metadata: missing('region', 'number') };
+      const edits = planFixes(lines, [item], { includeVersionUpdates: false });
+      assert.equal(countFixes(lines, [item], { includeVersionUpdates: false }), edits.length);
+      if (edits.length === 0) return null;
+      const [edit] = edits;
+      while (lines.length <= edit.line) lines.push('');
+      lines[edit.line] = edit.newText + lines[edit.line];
+      return parse(lines.join('\n')) as Record<string, unknown>;
+    }
+
+    test('in a single include, before `local:`, with wide indents, and around comments', () => {
+      const region = { region: 0 };
+      assert.deepStrictEqual(addRegion('include:\n  local: /d.yml\njob: {}\n'), { include: { local: '/d.yml', inputs: region }, job: {} });
+      assert.deepStrictEqual(addRegion('include:\n  - inputs:\n      a: 1\n    local: /d.yml\n'), { include: [{ inputs: { a: 1, ...region }, local: '/d.yml' }] });
+      assert.deepStrictEqual(addRegion('include:\n    -   local: /d.yml\n        inputs:\n            a: 1\n'), { include: [{ local: '/d.yml', inputs: { a: 1, ...region } }] });
+      assert.deepStrictEqual(addRegion('include:\n  - local: /d.yml\n# note\n    inputs:\n# note\n      a: 1\njob: {}\n'), { include: [{ local: '/d.yml', inputs: { a: 1, ...region } }], job: {} });
+      assert.deepStrictEqual(addRegion('include:\n  - local: /d.yml\n    inputs:\n      a: |\n        x\n        # y\n\njob: {}\n'), { include: [{ local: '/d.yml', inputs: { a: 'x\n# y\n', ...region } }], job: {} });
+      assert.deepStrictEqual(addRegion('include:\n- local: /d.yml\n- local: /e.yml\n'), { include: [{ local: '/d.yml', inputs: region }, { local: '/e.yml' }] });
+    });
+
+    test('offers nothing when the include or its inputs share a line', () => {
+      assert.equal(addRegion('include:\n  - local: /d.yml\n    inputs: { a: 1 }\n'), null);
+      assert.equal(addRegion('include:\n  - local: /d.yml\n    inputs: {}\n'), null);
+      assert.equal(addRegion('include:\n  - local: /d.yml\n    inputs:\n      { a: 1 }\n'), null);
+      assert.equal(addRegion('include:\n  - { local: /d.yml }\n'), null);
+      assert.equal(addRegion('include: [{ local: /d.yml }]\n'), null);
+      // An include that can't be found is marked on the first line.
+      assert.equal(addRegion('include:\n  - local: /d.yml\n', 'include:'), null);
+    });
   });
 });

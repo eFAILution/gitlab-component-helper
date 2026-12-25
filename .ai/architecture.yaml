@@ -210,15 +210,8 @@ components:
       source with npm run cli
   scripts:
     location: scripts/
-    purpose: Build, release, and automation scripts
+    purpose: Build and automation scripts
     files:
-      manual-release.js: Manual release execution
-      release.js: Release automation logic
-      version-bump.js: Version management and bumping
-      release.sh: Release orchestration script
-      publish-release.sh: Publish to VS Code marketplace
-      release-and-publish.sh: Combined release and publish
-      setup-github-token.sh: GitHub token configuration
       ci/decisionRecords.ts: 'Decision record CLI (check, list, new), run by the Decision Records workflow (ADR-366)'
       ci/decisionRecordsStore.ts: Loads both decision stores and shape-checks record files
       ci/decisionRecordsBranch.ts: Branch rule; a record a PR adds must carry the branch's issue number

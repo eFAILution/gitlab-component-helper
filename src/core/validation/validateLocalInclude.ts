@@ -4,17 +4,19 @@
 
 import { Logger } from '../../utils/logger';
 import { isUnsupportedLocalPath } from '../../providers/localIncludeParser';
-import type { LocalInclude } from '../../utils/includeMatcher';
+import { providedInputsOf, type LocalInclude } from '../../utils/includeMatcher';
 import type { ComponentParameter } from '../../types/git-component';
+import { closestInput } from './closestInputs';
 import { wholeLineRange, type FindingRange } from './findings';
-import { findLineForComponent, findLineForInput } from './includeLines';
+import { findLineForComponent, findLineForInput, inputKeyColumn } from './includeLines';
+import { validateInputValues } from './validateInputValues';
 import type { ValidationPass } from './validateIncludes';
 
 const logger = Logger.getInstance();
 
 /**
  * Place an unknown-input finding: on the input's own line, covering only the input name when it can be found there,
- * else the whole line. Returns `null` (and records nothing) when the same input was already reported on that line.
+ * else the whole line (`isExact` is false). Returns `null` (and records nothing) when the same input was already reported on that line.
  *
  * @param dedupScope The component URL or local path, so one input name can be reported once per include target.
  */
@@ -23,7 +25,7 @@ export function unknownInputRange(
   includeIndex: number,
   providedInput: string,
   dedupScope: string
-): { range: FindingRange } | null {
+): { range: FindingRange; isExact: boolean } | null {
   const line = findLineForInput(pass.documentLines, pass.includes, includeIndex, providedInput);
 
   // Create a unique key to prevent duplicate diagnostics for the same input
@@ -36,12 +38,17 @@ export function unknownInputRange(
 
   // A precise range covers only the input name, not the entire line
   const lineText = pass.documentLines[line];
-  const inputIndex = lineText.indexOf(`${providedInput}:`);
+  const inputIndex = inputKeyColumn(lineText, providedInput);
   if (inputIndex === -1) {
     // Fallback to entire line if we can't find the input
-    return { range: wholeLineRange(pass.documentLines, line) };
+    return { range: wholeLineRange(pass.documentLines, line), isExact: false };
   }
-  return { range: { line, startCol: inputIndex, endCol: inputIndex + providedInput.length } };
+  return { range: { line, startCol: inputIndex, endCol: inputIndex + providedInput.length }, isExact: true };
+}
+
+/** Names of the declared inputs the include doesn't set yet. */
+export function unusedInputsOf(declared: readonly ComponentParameter[], provided: Record<string, unknown>): string[] {
+  return declared.map((input) => input.name).filter((name) => !Object.prototype.hasOwnProperty.call(provided, name));
 }
 
 /**
@@ -90,32 +97,41 @@ export async function validateLocalInclude(
     return;
   }
 
-  const providedInputs: Record<string, unknown> = include.inputs || {};
+  const providedInputs = providedInputsOf(include);
+  if (!providedInputs) return;
   const componentInputs: ComponentParameter[] = component.parameters;
 
+  const unusedInputs = unusedInputsOf(componentInputs, providedInputs);
   for (const providedInput of Object.keys(providedInputs)) {
     if (componentInputs.some(p => p.name === providedInput)) {
       continue;
     }
     const placed = unknownInputRange(pass, includeIndex, providedInput, localPath);
     if (!placed) continue;
+    const suggestion = closestInput(providedInput, unusedInputs);
 
     findings.push({
       code: 'unknown-input',
       severity: 'warning',
-      message: `Unknown input '${providedInput}' for local include '${component.name}'.`,
+      message: `Unknown input '${providedInput}' for local include '${component.name}'.${suggestion ? ` Did you mean '${suggestion}'?` : ''}`,
       file: input.file,
       range: placed.range,
       metadata: {
+        code: 'unknown-input',
         componentName: component.name,
         componentUrl: localPath,
+        isLocalInclude: true,
         unknownInput: providedInput,
         availableInputs: componentInputs.map(p => p.name),
+        unusedInputs,
         componentInputs,
         currentInputOnly: true,
+        ...(suggestion && placed.isExact ? { suggestion } : {}),
       },
     });
   }
+
+  validateInputValues(pass, include, includeIndex, providedInputs, { name: component.name, url: localPath, parameters: componentInputs });
 
   for (const componentInput of componentInputs) {
     if (componentInput.required && !Object.prototype.hasOwnProperty.call(providedInputs, componentInput.name)) {
@@ -127,8 +143,10 @@ export async function validateLocalInclude(
         file: input.file,
         range: wholeLineRange(documentLines, line),
         metadata: {
+          code: 'missing-required-input',
           componentName: component.name,
           componentUrl: localPath,
+          isLocalInclude: true,
           missingInput: componentInput.name,
           inputDescription: componentInput.description,
           inputType: componentInput.type,

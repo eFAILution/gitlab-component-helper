@@ -15,11 +15,10 @@ jobs:
     permissions:
       contents: write        # Needed to commit badge updates
       pull-requests: write   # Needed to create PRs
-      issues: write          # Needed to create TOON migration issues
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Check if .ai directory exists
         id: check-aicac
@@ -33,8 +32,9 @@ jobs:
           fi
 
       - name: Run AICaC Action
-        uses: eFAILution/AICaC/.github/actions/aicac-adoption@0.6.0
+        uses: eFAILution/AICaC/.github/actions/aicac-adoption@f4aa30fbce55a1c6c120375ef5b029730a490141  # 0.6.0
         with:
           mode: ${{ steps.check-aicac.outputs.mode }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           update-badge: 'true'
+          suggest-toon: 'false'  # AICaC is dropping TOON

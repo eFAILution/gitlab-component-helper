@@ -210,7 +210,7 @@ export function expandComponentUrl(componentUrl: string, context?: {
       } else {
         // For other cases, do normal replacement
         expanded = expanded.replace(/\$CI_SERVER_FQDN/g, context.gitlabInstance);
-        expanded = expanded.replace(/\$CI_SERVER_HOST/g, context.gitlabInstance);
+        expanded = expanded.replace(/\$CI_SERVER_HOST/g, context.gitlabInstance.replace(/:\d+$/, ''));
         expanded = expanded.replace(/\$CI_SERVER_URL/g, context.serverUrl || `https://${context.gitlabInstance}`);
       }
     }
@@ -241,7 +241,7 @@ export function expandComponentUrl(componentUrl: string, context?: {
   // Ensure the URL starts with https:// if it doesn't already have a protocol
   if (!expanded.match(/^https?:\/\//)) {
     // If it looks like a domain/path pattern, add https://
-    if (expanded.match(/^[a-zA-Z0-9.-]+\//)) {
+    if (expanded.match(/^[a-zA-Z0-9.-]+(:\d+)?\//)) {
       expanded = `https://${expanded}`;
     }
   }

@@ -25,7 +25,7 @@ A beta line (`0.15.x`) promotes to the next even stable minor (`0.16.0`) when it
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) has four jobs:
 
 - **verify** stops unless CI and Security Hardening both succeeded on the exact commit being released. It doesn't run the tests again.
-- **release** stops if HEAD is already a `chore(release):` commit, runs `npm audit --omit=dev --audit-level=high`, then runs `release-it --config .release-it.json --ci`. release-it computes the version from the conventional commits (`requireEvenMinor` rolls an odd `beta` minor to the next even one), updates `package.json`, `packages/cli/package.json` and `CHANGELOG.md`, packages the `.vsix` and the CLI, pushes a `chore(release): <version> [skip ci]` commit and tag, and creates the GitHub Release with the `.vsix` attached. The job uploads the `.vsix` and the CLI package as artifacts.
+- **release** stops if HEAD is already a `chore(release):` commit, runs `npm audit --omit=dev --audit-level=high`, then runs `release-it --config .release-it.json --ci`. `.release-it/vscode-version.js` picks the version: the next even minor after an odd `beta` one, or a patch when `main` is already on an even minor. `ignoreRecommendedBump` keeps the changelog on that same version. The job then updates `package.json`, `packages/cli/package.json`, `CHANGELOG.md` and the version the CLI README's component template pins, packages the `.vsix` and the CLI, pushes a `chore(release): <version> [skip ci]` commit and tag, and creates the GitHub Release with the `.vsix` attached. The job uploads the `.vsix` and the CLI package as artifacts.
 - **publish** runs in the protected `publish-main` environment and publishes that same `.vsix` with `vsce publish --packagePath`. If it fails, re-run only this job. The version, tag and GitHub Release already exist.
 - **publish-npm** stages the CLI on npm. See [npm](#npm-gitlab-ci-check-cli).
 
@@ -57,4 +57,4 @@ One-time setup on npmjs.com: add two trusted publishers to each package (`gitlab
 
 ## Local tooling
 
-The `npm run release:*` scripts and `scripts/` helpers (release-it wrappers plus `scripts/manual-release.js`) exist for local dry-runs and recovery. For example, `npm run release:main:dry` previews the next version and changelog without pushing. Day to day, the workflows above handle versioning. Reach for these only to verify or to bump manually.
+The `npm run release:*` scripts run release-it. `npm run release:beta:dry` and `npm run release:main:dry` preview the next version and changelog without changing anything. The workflows above do the real releases.

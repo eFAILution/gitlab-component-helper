@@ -32,11 +32,12 @@ export function buildFixAllEdit(
 ): { edit: vscode.WorkspaceEdit; fixCount: number } | undefined {
   // Diagnostic ranges are only valid for the text they were computed from.
   const items = selectFreshItems(fixableItemsOf(document), publishedDiagnosticsVersions, document.uri.toString(), document.version);
-  const fixCount = countFixes(items, options);
+  const lines = splitDocumentLines(document.getText());
+  const fixCount = countFixes(lines, items, options);
   if (fixCount === 0) return undefined;
 
   const edit = new vscode.WorkspaceEdit();
-  for (const { line, startCol, endCol, newText } of planFixes(splitDocumentLines(document.getText()), items, options)) {
+  for (const { line, startCol, endCol, newText } of planFixes(lines, items, options)) {
     edit.replace(document.uri, new vscode.Range(line, startCol, line, endCol), newText);
   }
   return { edit, fixCount };

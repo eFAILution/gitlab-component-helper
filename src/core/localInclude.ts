@@ -7,6 +7,7 @@ import * as path from 'path';
 import { Logger } from '../utils/logger';
 import { countYamlAliases, MAX_YAML_ALIASES } from '../utils/yamlParser';
 import { readSpecInputs } from '../parsers/specInputs';
+import { readTemplateDescription } from '../parsers/templateDescription';
 import { buildLocalComponentUrl, isUnsupportedLocalPath } from '../providers/localIncludeParser';
 import type { ComponentParameter } from '../types/git-component';
 
@@ -104,12 +105,14 @@ export function parseLocalIncludeText(
   const parameters = spec.inputs ?? [];
   const displayName = path.basename(localPath);
   const url = buildLocalComponentUrl(localPath);
+  const description = readTemplateDescription(text, spec.description);
+  const location = `Local include: \`${localPath}\``;
 
   return {
     kind: 'component',
     component: {
       name: displayName,
-      description: `Local include: \`${localPath}\``,
+      description: description ? `${description}\n\n${location}` : location,
       parameters,
       source: 'local',
       url,

@@ -65,6 +65,7 @@ suite('validateIncludes: component includes', () => {
           componentUrl: 'gitlab.com/group/proj/deploy@1.0.0',
           unknownInput: 'bogus',
           availableInputs: ['stage', 'env'],
+          unusedInputs: ['env'],
           componentInputs: DEPLOY_INPUTS,
           currentInputOnly: true,
         },
@@ -147,11 +148,74 @@ suite('validateIncludes: component includes', () => {
     assert.equal(unresolved?.metadata && 'expandedUrl' in unresolved.metadata && unresolved.metadata.expandedUrl, 'https://gitlab.com/$X/build@1.0.0');
   });
 
-  test('skips input checks when an input key looks like mid-edit typing', async () => {
-    const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', '      ab: x', ''].join('\n');
+  test('checks every input, however short or odd its name is', async () => {
+    const names = ['os', '8080', 'format', 'stag'];
+    const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', ...names.map((name) => `      ${name}: x`), ''].join('\n');
 
-    assert.deepStrictEqual(await validate(text), []);
+    const messages = (await validate(text)).map((finding) => finding.message).sort();
+
+    assert.deepStrictEqual(messages, [
+      "'8080' is not an input of 'deploy'.",
+      "'deploy' needs input 'env' (string).",
+      "'format' is not an input of 'deploy'.",
+      "'os' is not an input of 'deploy'.",
+      "'stag' is not an input of 'deploy'. Did you mean 'stage'?",
+    ]);
   });
+
+  test('a declared two-letter input leaves the other checks on', async () => {
+    const os: ComponentParameter = { name: 'os', description: 'OS', required: false, type: 'string', default: 'linux' };
+    const findings = await validateIncludes({
+      text: ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', '      os: linux', '      stag: y', ''].join('\n'),
+      file: FILE,
+      resolveReference: resolverFor({ kind: 'no-context' }),
+      components: { findCached: async () => ({ name: 'deploy', parameters: [os, ...DEPLOY_INPUTS] }), fetch: async () => null },
+      resolveLocalInclude: async () => ({ kind: 'skipped' }),
+    });
+
+    assert.deepStrictEqual(findings.map((finding) => finding.code), ['unknown-input', 'missing-required-input']);
+  });
+
+  test('points at the short name itself, not at the same letters in another key or value', async () => {
+    const lines = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', '      macos: a', '      url: http://x', '      os: b', '      "p": y', ''];
+
+    const ranges = (await validate(lines.join('\n')))
+      .filter((finding) => finding.code === 'unknown-input')
+      .map(({ range }) => `${range.line}:${lines[range.line].slice(range.startCol, range.endCol)}`);
+
+    assert.deepStrictEqual(ranges, ['3:macos', '4:url', '5:os', '6:p']);
+  });
+
+  test('points at the input itself, not at the same key nested in another value or in the next include', async () => {
+    const lines = [
+      'include:',
+      '  - inputs:',
+      '      stage:',
+      '        - name: a',
+      '          os: nested',
+      '      # os: commented',
+      '      os: first',
+      '    component: gitlab.com/group/proj/deploy@1.0.0',
+      '  - inputs:',
+      '      os: second',
+      '    component: gitlab.com/group/proj/deploy@1.0.0',
+      'job:',
+      '  inputs:',
+      '    os: a job input',
+    ];
+
+    const reported = (await validate(lines.join('\n'))).filter((finding) => finding.code === 'unknown-input');
+
+    assert.deepStrictEqual(reported.map(({ range }) => lines[range.line].trim()), ['os: first', 'os: second']);
+  });
+
+  for (const inputs of ['st', '[stage]', '8080']) {
+    test(`skips input checks while inputs is not a mapping: ${inputs}`, async () => {
+      const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', `    inputs: ${inputs}`, ''].join('\n');
+
+      assert.deepStrictEqual(await validate(text), []);
+    });
+  }
 
   test('suggests the one clearly closest input in the message and metadata', async () => {
     const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', '      env: x', '      stag: y', ''].join('\n');

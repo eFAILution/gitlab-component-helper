@@ -30,6 +30,7 @@
     "after:bump": [
       "cd packages/cli && npm pkg set version=${version}",
       "cd packages/mcp && npm pkg set version=${version}",
+      "node --import tsx scripts/ci/pinCliVersion.ts ${version}",
       "npm run package && vsce package ${version}"
     ]
   },
@@ -43,7 +44,7 @@
       },
       "infile": "CHANGELOG.md",
       "header": "# Changelog\n\nAll notable changes to this project will be documented in this file.",
-      "ignoreRecommendedBump": false
+      "ignoreRecommendedBump": true
     }
   }
 }

@@ -6,6 +6,15 @@
 
 import type { ComponentParameter, ParameterDefault } from '../../types/git-component';
 
+/** Shared fields for diagnostics about an include's inputs. */
+interface InputMetadataBase {
+  componentName: string;
+  /** The component URL, or the path of a local include, as the document writes it. */
+  componentUrl: string;
+  /** The include is a `local:` one. */
+  isLocalInclude?: true;
+}
+
 /** Shared fields for diagnostics that point at a component reference. */
 interface ComponentRefBase {
   /** Original component URL as it appears in the document (may contain `${…}` variables). */
@@ -34,14 +43,14 @@ export interface ComponentAuthFailedMetadata extends ComponentRefBase {
 }
 
 /** Metadata attached to `code: 'unknown-input'` diagnostics (input name not in the component's spec). */
-export interface UnknownInputMetadata {
+export interface UnknownInputMetadata extends InputMetadataBase {
   code: 'unknown-input';
-  componentName: string;
-  componentUrl: string;
   /** The provided input that isn't recognised. */
   unknownInput: string;
-  /** Names of every valid input the component declares — used for QuickPick suggestions. */
+  /** Names of every valid input the component declares. */
   availableInputs: string[];
+  /** The available inputs this include doesn't set yet. A rename may only pick from these, or it would repeat a key. */
+  unusedInputs: string[];
   /** Full input declarations from the component spec — used for description/type/default rendering. */
   componentInputs: ComponentParameter[];
   /** Marks this as a single-input diagnostic so the code action only replaces this one input. */
@@ -51,10 +60,8 @@ export interface UnknownInputMetadata {
 }
 
 /** Metadata attached to `code: 'missing-required-input'` diagnostics. */
-export interface MissingRequiredInputMetadata {
+export interface MissingRequiredInputMetadata extends InputMetadataBase {
   code: 'missing-required-input';
-  componentName: string;
-  componentUrl: string;
   /** Name of the required input that the document is missing. */
   missingInput: string;
   /** Description from the component spec, surfaced in QuickFix labels. */
@@ -65,6 +72,21 @@ export interface MissingRequiredInputMetadata {
   inputDefault?: ParameterDefault;
   /** Names of inputs the document already provides — context for the "add missing inputs" action. */
   providedInputs: string[];
+}
+
+/** Metadata attached to `code: 'invalid-input-value'` diagnostics (a value the component's spec rules out). */
+export interface InvalidInputValueMetadata extends InputMetadataBase {
+  code: 'invalid-input-value';
+  /** Name of the input whose value is rejected. */
+  invalidInput: string;
+  /** Which part of the spec rejects it. */
+  reason: 'type' | 'options' | 'regex';
+  /** Declared input type (`string`, `boolean`, etc.). */
+  inputType: string;
+  options?: Array<string | number | boolean>;
+  regex?: string;
+  /** The accepted value that is clearly what was meant. Only set when the finding's range covers exactly the value. */
+  suggestion?: string | number | boolean;
 }
 
 /** Metadata attached to `code: 'outdated-component-version'` diagnostics (a newer stable semver is available). */
@@ -94,5 +116,6 @@ export type DiagnosticMetadata =
   | ComponentAuthFailedMetadata
   | UnknownInputMetadata
   | MissingRequiredInputMetadata
+  | InvalidInputValueMetadata
   | OutdatedComponentVersionMetadata
   | ComponentUrlSchemeMetadata;

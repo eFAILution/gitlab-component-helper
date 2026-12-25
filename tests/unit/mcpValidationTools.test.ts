@@ -101,6 +101,18 @@ suite('MCP validation tools', () => {
     assert.equal((data.summary as Record<string, unknown>).filesChecked, 1, 'node_modules is skipped');
   });
 
+  test('no rename to an input the include already sets', async () => {
+    const include = (inputs: string[]) => ['include:', '  - component: gitlab.com/group/proj/deploy@1.4.0', '    inputs:', ...inputs.map((line) => `      ${line}`), ''].join('\n');
+    const renames = async (name: string, inputs: string[]) => {
+      writeFileSync(join(root, name), include(inputs));
+      const { data } = await tools.validate_ci_file.run({ path: name, checks: ['inputs'] });
+      return (data.findings as Array<{ suggestedEdits?: Array<{ newText: string }> }>).map((finding) => finding.suggestedEdits?.map((edit) => edit.newText));
+    };
+
+    assert.deepStrictEqual(await renames('used.gitlab-ci.yml', ['environment: a', 'stage: build', 'stgae: build']), [undefined]);
+    assert.deepStrictEqual(await renames('unused.gitlab-ci.yml', ['environment: a', 'stgae: build']), [['stage']]);
+  });
+
   test('provided input values never appear in the output', async () => {
     const { data } = await tools.validate_ci_file.run({ path: '.gitlab-ci.yml' });
 

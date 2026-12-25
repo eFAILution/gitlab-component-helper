@@ -4,13 +4,16 @@
  * can be YAML aliases that expand to huge trees.
  */
 
+import { renderOptionValue } from '../../providers/completionInputContext';
 import { extractLocalIncludePath } from '../../providers/localIncludeParser';
-import { splitDocumentLines, type Finding, type FindingMetadata } from '../../core/validation/findings';
-import { cleanDefault, cleanName, cleanNames, cleanPath, cleanText, MAX_NAME_LENGTH } from './sanitize';
+import { splitDocumentLines, type Finding } from '../../core/validation/findings';
+import type { DiagnosticMetadata } from '../../core/validation/metadata';
+import { cleanDefault, cleanList, cleanName, cleanNames, cleanPath, cleanText, MAX_NAME_LENGTH } from './sanitize';
 
 const MESSAGES: Record<string, string> = {
   'unknown-input': 'The include passes an input that the component (or local template) does not declare.',
   'missing-required-input': 'The include does not pass an input the component requires.',
+  'invalid-input-value': 'The include gives an input a value that the component does not accept.',
   'unresolved-variables': 'The component reference uses CI/CD variables that cannot be expanded here, so it was not checked.',
   'component-fetch-failed': 'The component could not be fetched, so its inputs were not checked.',
   'component-auth-failed': 'GitLab refused the request (missing, invalid, or expired token), so the inputs were not checked.',
@@ -36,9 +39,9 @@ function editDistance(a: string, b: string): number {
   return previous[b.length];
 }
 
-/** The one declared input an unknown input is a near miss of, if there is exactly one. */
-export function likelyIntendedInput(unknown: string, available: readonly string[]): string | undefined {
-  const close = available.filter((name) => name.toLowerCase() === unknown.toLowerCase() || editDistance(name, unknown) <= MAX_TYPO_DISTANCE);
+/** The one candidate an unknown input is a near miss of, if there is exactly one. */
+export function likelyIntendedInput(unknown: string, candidates: readonly string[]): string | undefined {
+  const close = candidates.filter((name) => name.toLowerCase() === unknown.toLowerCase() || editDistance(name, unknown) <= MAX_TYPO_DISTANCE);
   return close.length === 1 ? close[0] : undefined;
 }
 
@@ -46,7 +49,7 @@ function reference(value: unknown): string {
   return cleanName(cleanText(value, MAX_NAME_LENGTH));
 }
 
-function details(metadata: FindingMetadata | undefined): Record<string, unknown> {
+function details(metadata: DiagnosticMetadata | undefined): Record<string, unknown> {
   if (!metadata) return {};
   if ('unknownInput' in metadata) {
     return {
@@ -65,6 +68,18 @@ function details(metadata: FindingMetadata | undefined): Record<string, unknown>
       ...(metadata.inputDefault !== undefined ? { inputDefault: cleanDefault(metadata.inputDefault) } : {}),
       description: cleanText(metadata.inputDescription),
       providedInputs: cleanNames(metadata.providedInputs),
+    };
+  }
+  if ('invalidInput' in metadata) {
+    const options = cleanList(metadata.options);
+    return {
+      component: cleanName(metadata.componentName),
+      reference: reference(metadata.componentUrl),
+      input: cleanName(metadata.invalidInput),
+      reason: metadata.reason,
+      inputType: cleanName(metadata.inputType),
+      ...(options ? { options } : {}),
+      ...(metadata.regex !== undefined ? { regex: cleanText(metadata.regex) } : {}),
     };
   }
   if (metadata.code === 'outdated-component-version') {
@@ -92,12 +107,19 @@ function suggestedEdits(finding: Finding, extra: Record<string, unknown>): Array
     title: cleanName(edit.title),
   }));
   const input = extra.input as string | undefined;
-  const available = extra.availableInputs as string[] | undefined;
   const { range } = finding;
   // Only when the range covers just the input name, so replacing it renames the key and nothing else.
-  if (finding.code === 'unknown-input' && input && available && range.endCol - range.startCol === input.length) {
-    const intended = likelyIntendedInput(input, available);
+  if (finding.metadata && 'unknownInput' in finding.metadata && input && range.endCol - range.startCol === input.length) {
+    const intended = likelyIntendedInput(input, cleanNames(finding.metadata.unusedInputs));
     if (intended) edits.push({ file: cleanPath(finding.file), range, newText: intended, title: `Rename input ${input} to ${intended}` });
+  }
+  if (finding.metadata && 'invalidInput' in finding.metadata && finding.metadata.suggestion !== undefined) {
+    const { suggestion } = finding.metadata;
+    const newText = renderOptionValue(suggestion);
+    // A value that cleaning would alter can't be offered as an exact edit.
+    if (cleanName(newText) === newText) {
+      edits.push({ file: cleanPath(finding.file), range, newText, title: `Change input ${input} to ${cleanName(suggestion)}` });
+    }
   }
   return edits;
 }

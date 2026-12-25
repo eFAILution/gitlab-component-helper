@@ -4,7 +4,7 @@ import { createHash } from 'crypto';
 import { Logger } from './logger';
 import { getRequestDeduplicator, RequestDeduplicator } from './requestDeduplicator';
 import { getPerformanceMonitor } from './performanceMonitor';
-import { GitLabComponentError, NetworkError, extractStatusCode } from '../errors';
+import { classifyFetchFailure, GitLabComponentError, NetworkError, extractStatusCode } from '../errors';
 import { API_PER_PAGE_LIMIT, MAX_PAGINATION_PAGES, MAX_REDIRECTS } from '../constants/timing';
 import { planRedirect, stripCredentialHeaders } from './redirectPolicy';
 import { CONFIG_DEFAULTS } from '../core/config/defaults';
@@ -16,6 +16,8 @@ export const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 const MIN_TIMEOUT_MS = 1000;
 const MAX_TIMEOUT_MS = 60000;
 const MAX_RETRY_ATTEMPTS = 5;
+/** How long a host that DNS can't find gets a single attempt per request. */
+const UNKNOWN_HOST_MS = 30000;
 /**
  * The whole request (headers and body) must finish within this many socket timeouts (60s at the default 10s), so a
  * slow but steady download on a VPN still finishes...
@@ -73,6 +75,8 @@ export class HttpClient {
   private logger = Logger.getInstance();
   private performanceMonitor = getPerformanceMonitor();
   private deduplicator: RequestDeduplicator;
+  /** Hosts DNS can't find, and until when (epoch ms) not to retry them. */
+  private unknownHosts = new Map<string, number>();
 
   constructor() {
     this.deduplicator = getRequestDeduplicator();
@@ -108,7 +112,7 @@ export class HttpClient {
 
   /**
    * Run one request, retrying 5xx, 429 and network failures with exponential backoff and jitter. Refused requests and
-   * other 4xx answers fail at once.
+   * other 4xx answers fail at once. A host DNS can't find gets fewer: see {@link isUnknownHost}.
    *
    * @param label Prefix for log lines, e.g. `HTTP Request`.
    * @param url Request URL, for logging.
@@ -128,7 +132,7 @@ export class HttpClient {
         this.logger.debug(`${label} attempt ${attempt + 1}/${retryAttempts + 1}: ${url}`);
         return await attemptRequest();
       } catch (error: unknown) {
-        const isLastAttempt = attempt === retryAttempts;
+        const isLastAttempt = this.isUnknownHost(url, attempt, retryAttempts, error) || attempt === retryAttempts;
 
         const statusCode = extractStatusCode(error);
         const message = extractMessage(error);
@@ -143,7 +147,7 @@ export class HttpClient {
         }
 
         if (isLastAttempt) {
-          this.logger.error(`${label} failed after ${retryAttempts + 1} attempts: ${url} - ${message}`);
+          this.logger.error(`${label} failed after ${attempt + 1} attempts: ${url} - ${message}`);
           throw error;
         }
 
@@ -157,6 +161,21 @@ export class HttpClient {
     }
 
     throw new NetworkError('Unexpected error in retry loop');
+  }
+
+  /**
+   * Whether to stop retrying because DNS can't find the host. A host that doesn't exist gets one retry; a lookup that
+   * failed for now gets them all. After that the host is remembered, so other requests to it don't wait again.
+   */
+  private isUnknownHost(url: string, attempt: number, retryAttempts: number, error: unknown): boolean {
+    const { kind, code } = classifyFetchFailure(error);
+    if (kind !== 'dns') return false;
+
+    const { host } = new URL(url);
+    if ((this.unknownHosts.get(host) ?? 0) > Date.now()) return true;
+    if (attempt < Math.min(retryAttempts, code === 'ENOTFOUND' ? 1 : retryAttempts)) return false;
+    this.unknownHosts.set(host, Date.now() + UNKNOWN_HOST_MS);
+    return true;
   }
 
   private buildCacheKey(url: string, headers: Record<string, string>): string {

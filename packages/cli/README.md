@@ -6,7 +6,7 @@
 
 | Check | Finds |
 |---|---|
-| `inputs` | Unknown inputs, missing required inputs, `https://` in component paths, unresolved variables, components that can't be fetched |
+| `inputs` | Unknown inputs, missing required inputs, values an input doesn't accept, `https://` in component paths, unresolved variables, components that can't be fetched |
 | `local-includes` | Missing `local:` include files, and unknown or missing inputs for them |
 | `versions` | Components pinned to an `X.Y.Z` version that has a newer stable release |
 | `scripts` | ShellCheck findings in `before_script`, `script` and `after_script`, with the same GitLab-aware filtering as the editor |
@@ -31,7 +31,8 @@ spec:
       default: node:22.23.5-trixie
     gitlab-ci-check-version:
       description: gitlab-ci-check version on npm.
-      default: 0.23.9
+      # renovate: datasource=npm depName=gitlab-ci-check
+      default: 0.26.0
     shellcheck-version:
       description: ShellCheck release to install.
       default: v0.12.0
@@ -89,6 +90,24 @@ Inside a job the CLI reads `CI_SERVER_HOST`, `CI_PROJECT_PATH` and `CI_COMMIT_SH
 
 Fetching components needs a token with `read_api`. Add it as a masked CI/CD variable named `GITLAB_TOKEN` (for gitlab.com, or with `GITLAB_HOST` for another instance) or `GCH_TOKEN_<HOST>`, for example `GCH_TOKEN_GITLAB_EXAMPLE_COM`. `CI_JOB_TOKEN` is not used. Without ShellCheck installed, the other checks still run and the CLI notes that script checks were skipped.
 
+### Get updates from Renovate
+
+The `# renovate:` comment in the template marks the CLI version. [Renovate](https://docs.renovatebot.com/) opens a merge request for each new release once the component project's `renovate.json` tells it to read those comments:
+
+```json
+{
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^templates/.+\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+default: (?<currentValue>\\S+)"
+      ]
+    }
+  ]
+}
+```
+
 ### Another ShellCheck version
 
 The CLI only has checksums built in for its default ShellCheck version. To install another, pass `--shellcheck-checksum` (the component's `shellcheck-checksum` input) with the SHA-256 of that release's `.tar.gz` for the runner's platform. Most runners are `linux.x86_64`; ARM runners are `linux.aarch64`.
@@ -108,7 +127,7 @@ Components on a self-hosted GitLab need that host allowed, since a host named on
 npx gitlab-ci-check --server-host gitlab.example.com --token gitlab.example.com=<token>
 ```
 
-`--server-host` trusts the host and expands `$CI_SERVER_FQDN` and `$CI_SERVER_HOST` to it. A `GCH_TOKEN_GITLAB_EXAMPLE_COM` environment variable works in place of `--token`. Without the host allowed, a component on it is reported as not contacted instead of fetched. In a GitLab job, `CI_SERVER_HOST` is already set, so your own instance needs neither option.
+`--server-host` trusts the host and expands `$CI_SERVER_FQDN` and `$CI_SERVER_HOST` to it. A `GCH_TOKEN_GITLAB_EXAMPLE_COM` environment variable works in place of `--token`. Without the host allowed, a component on it is reported as not contacted instead of fetched. In a GitLab job, `CI_SERVER_HOST` is already set, so your own instance needs neither option. If your instance uses a custom port, write it in both: `gitlab.example.com:8443`. In a job, the port comes from `CI_SERVER_FQDN`.
 
 ## Files
 
@@ -162,6 +181,7 @@ Each environment variable the CLI reads has an option. The option wins when both
 | `--code-quality-output-file <file>` | | Also write a Code Quality report to this file |
 | `--strict` | | Exit 4 when a check couldn't run in full and nothing failed the run |
 | `--color`, `--no-color` | `FORCE_COLOR`, `NO_COLOR` | Colour in the output |
+| `--no-update-check` | `GCH_NO_UPDATE_CHECK`, `NO_UPDATE_NOTIFIER` | Don't look up a newer version on npm. Any non-empty value of either variable turns it off |
 | `--config <json>` | `GCH_CONFIG_JSON` | Settings as JSON, keyed without the `gitlabComponentHelper.` prefix |
 | `--log-level <level>` | `GCH_LOG_LEVEL` | `DEBUG`, `INFO`, `WARN` or `ERROR`, in any case, to stderr |
 | `--cache-dir <dir>` | `GCH_CACHE_DIR` | Cache for component specs and installed ShellCheck. Default: `~/.cache/gitlab-component-helper/mcp` |
@@ -186,6 +206,22 @@ Each environment variable the CLI reads has an option. The option wins when both
 `GCH_TOKEN_<HOST>` variables are read too. The host is upper-cased with `.`, `-` and `:` turned into `_`.
 
 Prefer masked CI/CD variables to `--token`, `--tokens-json` or `--gitlab-token` on the command line, where a token can show in job logs and process lists. The CLI removes token variables from its environment as it starts, so ShellCheck and git never see them, and it never prints a token.
+
+## Updates
+
+When a newer version is on npm, the CLI prints one line on stderr after the results:
+
+```
+gitlab-ci-check 0.28.0 is out (you have 0.26.0). Run: npm install -g gitlab-ci-check@latest
+```
+
+The command matches how you started the CLI: `npx gitlab-ci-check@latest` under `npx`, `npm install -D gitlab-ci-check@latest` in a package script, `npm install -g gitlab-ci-check@latest` otherwise.
+
+- It shows once per version, with a reminder after a week.
+- It never runs in CI (`CI` set to anything but `0` or `false`), or when stdout or stderr isn't a terminal. In a job log you see nothing.
+- It asks registry.npmjs.org for the `latest` tag at most about once a day, and waits at most half a second for the answer. The request carries nothing about you, your project or your files.
+- It never changes the exit code. If the lookup fails, the CLI says nothing and tries again in an hour.
+- Turn it off with `--no-update-check`, or set `GCH_NO_UPDATE_CHECK` or `NO_UPDATE_NOTIFIER` to any non-empty value.
 
 ## Settings in the repository
 

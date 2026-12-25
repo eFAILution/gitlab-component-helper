@@ -23,6 +23,7 @@ export type {
   ComponentAuthFailedMetadata,
   UnknownInputMetadata,
   MissingRequiredInputMetadata,
+  InvalidInputValueMetadata,
   OutdatedComponentVersionMetadata,
   ComponentUrlSchemeMetadata,
   DiagnosticMetadata,

@@ -53,8 +53,8 @@ suite('parseComponentIdentity', () => {
     assert.strictEqual(parseComponentIdentity('https://gitlab.com/g/p/lint@release/1.0')?.version, 'release/1.0');
   });
 
-  test('uses the hostname, matching how fetched components are stored', () => {
-    assert.strictEqual(parseComponentIdentity('https://gitlab.internal:8443/g/p/lint@1.0.0')?.gitlabInstance, 'gitlab.internal');
+  test('keeps a custom port, matching how fetched components are stored', () => {
+    assert.strictEqual(parseComponentIdentity('https://gitlab.internal:8443/g/p/lint@1.0.0')?.gitlabInstance, 'gitlab.internal:8443');
   });
 
   test('returns null for a URL with no project segment', () => {

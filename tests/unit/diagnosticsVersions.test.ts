@@ -21,7 +21,7 @@ suite('diagnostics version tracker', () => {
 });
 
 suite('selectFreshItems', () => {
-  const inputItem: FixableItem = { range: { line: 0, startCol: 0, endCol: 1 }, metadata: { code: 'unknown-input', componentName: 'c', componentUrl: 'u', unknownInput: 'a', availableInputs: [], componentInputs: [], currentInputOnly: true, suggestion: 'b' } };
+  const inputItem: FixableItem = { range: { line: 0, startCol: 0, endCol: 1 }, metadata: { code: 'unknown-input', componentName: 'c', componentUrl: 'u', unknownInput: 'a', availableInputs: [], unusedInputs: [], componentInputs: [], currentInputOnly: true, suggestion: 'b' } };
   const versionItem: FixableItem = { range: { line: 1, startCol: 0, endCol: 1 }, metadata: { code: 'outdated-component-version', componentUrl: 'u', currentVersion: '1.0.0', latestVersion: '2.0.0' } };
 
   test('drops everything when the input set is stale', () => {
