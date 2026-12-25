@@ -15,7 +15,7 @@ import { splitDocumentLines, wholeLineRange, type Finding } from './findings';
 import { findLineForComponent } from './includeLines';
 import { validateInputValues } from './validateInputValues';
 import { closestInput } from './closestInputs';
-import { unknownInputRange, unusedInputsOf, validateLocalInclude } from './validateLocalInclude';
+import { unknownInputRange, unknownInputsOf, unusedInputsOf, validateLocalInclude } from './validateLocalInclude';
 import { COMPONENT_SCHEME_REGEX, matchComponentValue } from '../../utils/componentReference';
 
 const logger = Logger.getInstance();
@@ -275,10 +275,8 @@ function validateComponentInputs(
   const componentInputs = component.parameters;
 
   const unusedInputs = unusedInputsOf(componentInputs, providedInputs);
-  for (const providedInput of Object.keys(providedInputs)) {
-    if (componentInputs.some(p => p.name === providedInput)) {
-      continue;
-    }
+  const unknownInputs = unknownInputsOf(componentInputs, providedInputs);
+  for (const providedInput of unknownInputs) {
     const placed = unknownInputRange(pass, includeIndex, providedInput, componentUrl);
     if (!placed) {
       continue;
@@ -293,11 +291,13 @@ function validateComponentInputs(
       // Metadata for code actions - specific to this input only
       metadata: {
         code: 'unknown-input',
+        includeIndex,
         componentName: component.name,
         componentUrl: componentUrl,
         unknownInput: providedInput,
         availableInputs: componentInputs.map(p => p.name),
         unusedInputs,
+        unknownInputs,
         componentInputs: componentInputs, // Include full input details for descriptions
         // Only include the current unknown input, not all provided inputs
         currentInputOnly: true,
@@ -319,6 +319,7 @@ function validateComponentInputs(
         range: wholeLineRange(documentLines, line),
         metadata: {
           code: 'missing-required-input',
+          includeIndex,
           componentName: component.name,
           componentUrl: componentUrl,
           missingInput: componentInput.name,
