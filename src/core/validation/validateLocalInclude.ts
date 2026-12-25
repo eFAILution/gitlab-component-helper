@@ -8,6 +8,7 @@ import { providedInputsOf, type LocalInclude } from '../../utils/includeMatcher'
 import type { ComponentParameter } from '../../types/git-component';
 import { wholeLineRange, type FindingRange } from './findings';
 import { findLineForComponent, findLineForInput, inputKeyColumn } from './includeLines';
+import { validateInputValues } from './validateInputValues';
 import type { ValidationPass } from './validateIncludes';
 
 const logger = Logger.getInstance();
@@ -117,6 +118,8 @@ export async function validateLocalInclude(
       },
     });
   }
+
+  validateInputValues(pass, include, includeIndex, providedInputs, { name: component.name, url: localPath, parameters: componentInputs });
 
   for (const componentInput of componentInputs) {
     if (componentInput.required && !Object.prototype.hasOwnProperty.call(providedInputs, componentInput.name)) {

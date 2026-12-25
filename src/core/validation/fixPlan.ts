@@ -3,7 +3,7 @@
  * `vscode.WorkspaceEdit`; nothing here touches the editor, so it is unit-tested directly.
  */
 
-import { renderDefaultValue } from '../../providers/completionInputContext';
+import { renderDefaultValue, renderOptionValue } from '../../providers/completionInputContext';
 import type { FindingRange } from './findings';
 import type { DiagnosticMetadata, MissingRequiredInputMetadata } from './metadata';
 
@@ -110,6 +110,7 @@ export function planMissingInputsEdit(
 /** Whether {@link planFixes} would produce an edit for this item. */
 function isFixable({ metadata }: FixableItem, options: FixPlanOptions): boolean {
   if (metadata?.code === 'unknown-input') return Boolean(metadata.suggestion);
+  if (metadata?.code === 'invalid-input-value') return metadata.suggestion !== undefined;
   if (metadata?.code === 'missing-required-input' || metadata?.code === 'component-url-scheme') return true;
   return options.includeVersionUpdates && metadata?.code === 'outdated-component-version';
 }
@@ -123,6 +124,12 @@ function renameEdit(item: FixableItem): PlannedEdit[] {
   const { metadata, range } = item;
   if (metadata?.code !== 'unknown-input' || !metadata.suggestion) return [];
   return [{ ...range, newText: metadata.suggestion }];
+}
+
+function valueEdit(item: FixableItem): PlannedEdit[] {
+  const { metadata, range } = item;
+  if (metadata?.code !== 'invalid-input-value' || metadata.suggestion === undefined) return [];
+  return [{ ...range, newText: renderOptionValue(metadata.suggestion) }];
 }
 
 function versionEdit(item: FixableItem): PlannedEdit[] {
@@ -147,12 +154,13 @@ function missingInputEdits(lines: readonly string[], items: readonly FixableItem
 }
 
 /**
- * Every edit that fixes the items unambiguously: renames to a single clear suggestion, a `https://` dropped from a
+ * Every edit that fixes the items unambiguously: names and values with a single clear suggestion, a `https://` dropped from a
  * component path, missing required inputs added as placeholders, and (when asked) version bumps. Sorted bottom to top so no edit shifts another's position.
  */
 export function planFixes(lines: readonly string[], items: readonly FixableItem[], options: FixPlanOptions): PlannedEdit[] {
   const edits = [
     ...items.flatMap(renameEdit),
+    ...items.flatMap(valueEdit),
     ...items.flatMap(schemeEdit),
     ...missingInputEdits(lines, items),
     ...(options.includeVersionUpdates ? items.flatMap(versionEdit) : []),

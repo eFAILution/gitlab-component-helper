@@ -234,8 +234,8 @@ export async function buildCatalogComponents(
 }
 
 /**
- * Take an input's type signature (`options`, `type`, `default`) from the locally-parsed template, which the Catalog
- * API reports less completely: it omits `options` entirely, often omits `type` (collapsing to the `'string'`
+ * Take an input's type signature (`options`, `regex`, `type`, `default`) from the locally-parsed template, which the Catalog
+ * API reports less completely: it omits `options` and `regex` entirely, often omits `type` (collapsing to the `'string'`
  * fallback), and can return a default stringified — so a `default: false` input arrives as a `'string'` holding
  * `"false"`, and completion offers no true/false choice.
  *
@@ -265,6 +265,7 @@ export function backfillParameterSpecDetail(
     return {
       ...p,
       ...(fromTemplate.options?.length ? { options: fromTemplate.options } : {}),
+      ...(fromTemplate.regex !== undefined ? { regex: fromTemplate.regex } : {}),
       ...(typeIsMoreSpecific ? { type: fromTemplate.type } : {}),
       ...(fromTemplate.default !== undefined ? { default: fromTemplate.default } : {}),
     };

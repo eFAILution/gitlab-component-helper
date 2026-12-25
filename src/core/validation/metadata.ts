@@ -67,6 +67,23 @@ export interface MissingRequiredInputMetadata {
   providedInputs: string[];
 }
 
+/** Metadata attached to `code: 'invalid-input-value'` diagnostics (a value the component's spec rules out). */
+export interface InvalidInputValueMetadata {
+  code: 'invalid-input-value';
+  componentName: string;
+  componentUrl: string;
+  /** Name of the input whose value is rejected. */
+  invalidInput: string;
+  /** Which part of the spec rejects it. */
+  reason: 'type' | 'options' | 'regex';
+  /** Declared input type (`string`, `boolean`, etc.). */
+  inputType: string;
+  options?: Array<string | number | boolean>;
+  regex?: string;
+  /** The accepted value that is clearly what was meant. Only set when the finding's range covers exactly the value. */
+  suggestion?: string | number | boolean;
+}
+
 /** Metadata attached to `code: 'outdated-component-version'` diagnostics (a newer stable semver is available). */
 export interface OutdatedComponentVersionMetadata {
   code: 'outdated-component-version';
@@ -94,5 +111,6 @@ export type DiagnosticMetadata =
   | ComponentAuthFailedMetadata
   | UnknownInputMetadata
   | MissingRequiredInputMetadata
+  | InvalidInputValueMetadata
   | OutdatedComponentVersionMetadata
   | ComponentUrlSchemeMetadata;

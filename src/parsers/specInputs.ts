@@ -68,6 +68,24 @@ function hasRuleDefault(rules: unknown): boolean {
   return Array.isArray(rules) && rules.some((rule) => isYamlNode(rule) && 'default' in rule);
 }
 
+/**
+ * Every option an input can accept. With `rules:`, the first matching rule picks the list and a rule without one falls
+ * back to the input's own. We don't evaluate `if:`, so this joins the lists, and returns `undefined` when some case
+ * leaves the input open to any value.
+ */
+function allowedOptions(definition: YamlNode): OptionValue[] | undefined {
+  const own = isOptionList(definition.options) ? definition.options : undefined;
+  if (!Array.isArray(definition.rules)) return own;
+
+  const rules = definition.rules.filter(isYamlNode);
+  const catchAll = rules.findIndex((rule) => !('if' in rule));
+  const reachable = catchAll === -1 ? rules : rules.slice(0, catchAll + 1);
+  // A set, so rules sharing one long list add it once.
+  const lists = new Set(reachable.map((rule) => (isOptionList(rule.options) ? rule.options : own)));
+  if (catchAll === -1) lists.add(own);
+  return lists.has(undefined) ? undefined : [...new Set([...lists].flatMap((list) => list ?? []))];
+}
+
 function mapInputs(typedInputs: YamlNode, literalInputs: YamlNode | undefined): ComponentParameter[] {
   return Object.entries(typedInputs).map(([name, rawDefinition]) => {
     const definition = isYamlNode(rawDefinition) ? rawDefinition : {};
@@ -76,7 +94,7 @@ function mapInputs(typedInputs: YamlNode, literalInputs: YamlNode | undefined): 
     const hasDefault = 'default' in definition;
 
     // Options are typed like the default, so a default naming an option compares equal to it.
-    const options = type === 'string' ? literal.options : definition.options;
+    const options = allowedOptions(type === 'string' ? literal : definition);
     let defaultValue: ParameterDefault | undefined;
     if (hasDefault) {
       defaultValue = type === 'string' ? stringDefault(definition.default, literal.default) : typedDefault(definition.default);
@@ -88,7 +106,8 @@ function mapInputs(typedInputs: YamlNode, literalInputs: YamlNode | undefined): 
       required: !hasDefault && !hasRuleDefault(definition.rules),
       type,
       default: defaultValue,
-      options: isOptionList(options) ? options : undefined,
+      options,
+      ...(typeof literal.regex === 'string' ? { regex: literal.regex } : {}),
     };
   });
 }

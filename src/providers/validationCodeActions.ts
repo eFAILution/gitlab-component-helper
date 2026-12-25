@@ -6,11 +6,13 @@ import * as vscode from 'vscode';
 import { rankInputs } from '../core/validation/closestInputs';
 import { planMissingInputsEdit } from '../core/validation/fixPlan';
 import { splitDocumentLines } from '../core/validation/findings';
+import { renderOptionValue } from './completionInputContext';
 import { DIAGNOSTIC_SOURCE } from './findingToDiagnostic';
 import { ALL_FIXES, buildFixAllEdit } from './fixAllEdit';
 import { readDiagnosticMetadata } from './validationMetadata';
 import type {
   ComponentUrlSchemeMetadata,
+  InvalidInputValueMetadata,
   MissingRequiredInputMetadata,
   OutdatedComponentVersionMetadata,
   UnknownInputMetadata,
@@ -113,6 +115,18 @@ function missingInputFixes(
   }])];
 }
 
+function invalidValueFixes(
+  document: vscode.TextDocument,
+  diagnostic: vscode.Diagnostic,
+  metadata: InvalidInputValueMetadata
+): vscode.CodeAction[] {
+  if (metadata.suggestion === undefined) return [];
+  // With a suggestion, the diagnostic range covers exactly the value.
+  const action = replaceFix(document, diagnostic, `Change to '${metadata.suggestion}'`, renderOptionValue(metadata.suggestion));
+  action.isPreferred = true;
+  return [action];
+}
+
 function outdatedVersionFix(
   document: vscode.TextDocument,
   diagnostic: vscode.Diagnostic,
@@ -173,6 +187,8 @@ function fixesForDiagnostic(
       );
       return missingInputFixes(document, diagnostic, metadata, siblings);
     }
+    case 'invalid-input-value':
+      return invalidValueFixes(document, diagnostic, metadata);
     case 'outdated-component-version':
       return [outdatedVersionFix(document, diagnostic, metadata)];
     case 'component-url-scheme':

@@ -4,13 +4,15 @@
  * can be YAML aliases that expand to huge trees.
  */
 
+import { renderOptionValue } from '../../providers/completionInputContext';
 import { extractLocalIncludePath } from '../../providers/localIncludeParser';
 import { splitDocumentLines, type Finding, type FindingMetadata } from '../../core/validation/findings';
-import { cleanDefault, cleanName, cleanNames, cleanPath, cleanText, MAX_NAME_LENGTH } from './sanitize';
+import { cleanDefault, cleanList, cleanName, cleanNames, cleanPath, cleanText, MAX_NAME_LENGTH } from './sanitize';
 
 const MESSAGES: Record<string, string> = {
   'unknown-input': 'The include passes an input that the component (or local template) does not declare.',
   'missing-required-input': 'The include does not pass an input the component requires.',
+  'invalid-input-value': 'The include gives an input a value that the component does not accept.',
   'unresolved-variables': 'The component reference uses CI/CD variables that cannot be expanded here, so it was not checked.',
   'component-fetch-failed': 'The component could not be fetched, so its inputs were not checked.',
   'component-auth-failed': 'GitLab refused the request (missing, invalid, or expired token), so the inputs were not checked.',
@@ -67,6 +69,18 @@ function details(metadata: FindingMetadata | undefined): Record<string, unknown>
       providedInputs: cleanNames(metadata.providedInputs),
     };
   }
+  if ('invalidInput' in metadata) {
+    const options = cleanList(metadata.options);
+    return {
+      component: cleanName(metadata.componentName),
+      reference: reference(metadata.componentUrl),
+      input: cleanName(metadata.invalidInput),
+      reason: metadata.reason,
+      inputType: cleanName(metadata.inputType),
+      ...(options ? { options } : {}),
+      ...(metadata.regex !== undefined ? { regex: cleanText(metadata.regex) } : {}),
+    };
+  }
   if (metadata.code === 'outdated-component-version') {
     return {
       reference: reference(metadata.componentUrl),
@@ -98,6 +112,14 @@ function suggestedEdits(finding: Finding, extra: Record<string, unknown>): Array
   if (finding.code === 'unknown-input' && input && available && range.endCol - range.startCol === input.length) {
     const intended = likelyIntendedInput(input, available);
     if (intended) edits.push({ file: cleanPath(finding.file), range, newText: intended, title: `Rename input ${input} to ${intended}` });
+  }
+  if (finding.metadata && 'invalidInput' in finding.metadata && finding.metadata.suggestion !== undefined) {
+    const { suggestion } = finding.metadata;
+    const newText = renderOptionValue(suggestion);
+    // A value that cleaning would alter can't be offered as an exact edit.
+    if (cleanName(newText) === newText) {
+      edits.push({ file: cleanPath(finding.file), range, newText, title: `Change input ${input} to ${cleanName(suggestion)}` });
+    }
   }
   return edits;
 }

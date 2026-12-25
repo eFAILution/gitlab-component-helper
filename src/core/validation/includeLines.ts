@@ -71,6 +71,22 @@ export function inputKeyColumn(lineText: string, inputName: string): number {
   return -1;
 }
 
+/**
+ * The columns of the value `inputName` is given on its own line, quotes included, or `null` when the value isn't a
+ * plain one written there (a list, a block, an anchor).
+ */
+export function inputValueSpan(lineText: string, inputName: string): { startCol: number; endCol: number } | null {
+  const keyColumn = inputKeyColumn(lineText, inputName);
+  if (keyColumn === -1) return null;
+  const colon = lineText.indexOf(':', keyColumn + inputName.length);
+  const startCol = colon + 1 + lineText.slice(colon + 1).search(/\S|$/);
+  const rest = lineText.slice(startCol);
+  const quoted = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?=\s*(?:#|$))/.exec(rest);
+  const plain = /^["'[{|>&*!#]/.test(rest) ? '' : rest.replace(/\s+#.*$/, '').trimEnd();
+  const value = quoted ? quoted[0] : plain;
+  return value === '' ? null : { startCol, endCol: startCol + value.length };
+}
+
 const isBlankOrComment = (lineText: string): boolean => /^\s*(#|$)/.test(lineText);
 const indentOf = (lineText: string): number => lineText.length - lineText.trimStart().length;
 /** The column a line's content starts at, past any `- `. */

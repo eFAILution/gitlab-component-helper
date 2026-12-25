@@ -6,7 +6,7 @@
 
 | Check | Finds |
 |---|---|
-| `inputs` | Unknown inputs, missing required inputs, `https://` in component paths, unresolved variables, components that can't be fetched |
+| `inputs` | Unknown inputs, missing required inputs, values an input doesn't accept, `https://` in component paths, unresolved variables, components that can't be fetched |
 | `local-includes` | Missing `local:` include files, and unknown or missing inputs for them |
 | `versions` | Components pinned to an `X.Y.Z` version that has a newer stable release |
 | `scripts` | ShellCheck findings in `before_script`, `script` and `after_script`, with the same GitLab-aware filtering as the editor |

@@ -220,6 +220,12 @@ suite('backfillParameterSpecDetail', () => {
     assert.strictEqual(merged[0].default, 'production');
   });
 
+  test('takes the options and pattern from the template', () => {
+    const [merged] = backfillParameterSpecDetail([param('env')], [param('env', { options: ['a'], regex: '^a$' })]);
+
+    assert.deepStrictEqual([merged.options, merged.regex], [['a'], '^a$']);
+  });
+
   test('leaves the fields the catalog is authoritative for untouched', () => {
     const catalog = [param('debug', { description: 'from catalog', required: true })];
     const template = [param('debug', { description: 'from template', required: false, type: 'boolean' })];

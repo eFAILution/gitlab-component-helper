@@ -560,7 +560,9 @@ async function fetchComponentDynamically(componentUrl: string, originalUrl?: str
         description: v.description || `Parameter: ${v.name}`,
         required: v.required || false,
         type: v.type || 'string',
-        default: v.default
+        default: v.default,
+        options: v.options,
+        regex: v.regex
       })),
       version: version,
       source: `${gitlabInstance}/${projectPath}`,
@@ -597,7 +599,9 @@ async function fetchComponentDynamically(componentUrl: string, originalUrl?: str
           description: v.description || `Parameter: ${v.name}`,
           required: v.required || false,
           type: v.type || 'string',
-          default: v.default
+          default: v.default,
+          options: v.options,
+          regex: v.regex
         })),
         source: `${gitlabInstance}/${projectPath}`,
         sourcePath: projectPath,

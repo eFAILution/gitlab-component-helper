@@ -3,7 +3,7 @@
  * returns them as JSON. Messages, codes, ranges, and metadata are exactly what the extension has always shown.
  */
 
-import type { DiagnosticMetadata, MissingRequiredInputMetadata, UnknownInputMetadata } from './metadata';
+import type { DiagnosticMetadata, InvalidInputValueMetadata, MissingRequiredInputMetadata, UnknownInputMetadata } from './metadata';
 
 export type FindingSeverity = 'error' | 'warning' | 'information';
 
@@ -26,7 +26,10 @@ export interface SuggestedEdit {
  * Metadata on local-include input findings. It deliberately has no `code`: the extension never offered quick fixes
  * for local includes, and its code-action lookup only matches metadata that carries one.
  */
-export type LocalIncludeInputMetadata = Omit<UnknownInputMetadata, 'code'> | Omit<MissingRequiredInputMetadata, 'code'>;
+export type LocalIncludeInputMetadata =
+  | Omit<UnknownInputMetadata, 'code'>
+  | Omit<MissingRequiredInputMetadata, 'code'>
+  | Omit<InvalidInputValueMetadata, 'code'>;
 
 export type FindingMetadata = DiagnosticMetadata | LocalIncludeInputMetadata;
 

@@ -12,7 +12,7 @@ agent applies them through its own edit and approval flow.
 
 | Tool | What it does |
 |---|---|
-| `validate_ci_file` | Findings for a file, a directory, or every GitLab CI file in the workspace: unknown inputs, missing required inputs, missing local includes, unfetchable components, outdated versions. Pick checks with `checks: ["inputs", "versions", "local-includes"]`. |
+| `validate_ci_file` | Findings for a file, a directory, or every GitLab CI file in the workspace: unknown inputs, missing required inputs, values an input doesn't accept, missing local includes, unfetchable components, outdated versions. Pick checks with `checks: ["inputs", "versions", "local-includes"]`. |
 | `get_component_spec` | The inputs a component version declares: name, type, required, default, options, description. Also the available versions and the latest stable one. |
 | `check_component_versions` | Only the outdated-version findings, each with an edit that bumps the pinned version. |
 | `list_component_usages` | Every component and local include, with its line, version, and the input names passed. |

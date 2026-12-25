@@ -13,6 +13,7 @@ import type { ReferenceResolver } from '../references';
 import type { LocalIncludeOutcome } from '../localInclude';
 import { splitDocumentLines, wholeLineRange, type Finding } from './findings';
 import { findLineForComponent } from './includeLines';
+import { validateInputValues } from './validateInputValues';
 import { validateLocalInclude, unknownInputRange } from './validateLocalInclude';
 import { closestInput } from './closestInputs';
 import { COMPONENT_SCHEME_REGEX, matchComponentValue } from '../../utils/componentReference';
@@ -304,6 +305,8 @@ function validateComponentInputs(
       },
     });
   }
+
+  validateInputValues(pass, include, includeIndex, providedInputs, { name: component.name, url: componentUrl, parameters: componentInputs });
 
   for (const componentInput of componentInputs) {
     if (componentInput.required && !Object.prototype.hasOwnProperty.call(providedInputs, componentInput.name)) {
