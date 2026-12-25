@@ -63,6 +63,11 @@ function typedDefault(typed: unknown): ParameterDefault | undefined {
   return isParameterDefault(typed) ? typed : undefined;
 }
 
+/** Whether any of an input's `rules:` sets a default. GitLab then treats the input as optional, whichever rule applies. */
+function hasRuleDefault(rules: unknown): boolean {
+  return Array.isArray(rules) && rules.some((rule) => isYamlNode(rule) && 'default' in rule);
+}
+
 function mapInputs(typedInputs: YamlNode, literalInputs: YamlNode | undefined): ComponentParameter[] {
   return Object.entries(typedInputs).map(([name, rawDefinition]) => {
     const definition = isYamlNode(rawDefinition) ? rawDefinition : {};
@@ -80,7 +85,7 @@ function mapInputs(typedInputs: YamlNode, literalInputs: YamlNode | undefined): 
     return {
       name,
       description: typeof definition.description === 'string' ? definition.description : `Parameter: ${name}`,
-      required: !hasDefault,
+      required: !hasDefault && !hasRuleDefault(definition.rules),
       type,
       default: defaultValue,
       options: isOptionList(options) ? options : undefined,
@@ -89,8 +94,8 @@ function mapInputs(typedInputs: YamlNode, literalInputs: YamlNode | undefined): 
 }
 
 /**
- * Find the first document in `text` that declares `spec`, and read its inputs. An input with no `default:` key is
- * required, as GitLab treats it.
+ * Find the first document in `text` that declares `spec`, and read its inputs. An input with no `default:` key, on
+ * itself or on any of its `rules:`, is required, as GitLab treats it.
  *
  * @param text - YAML text holding one or more documents.
  */
