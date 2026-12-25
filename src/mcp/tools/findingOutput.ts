@@ -6,7 +6,8 @@
 
 import { renderOptionValue } from '../../providers/completionInputContext';
 import { extractLocalIncludePath } from '../../providers/localIncludeParser';
-import { splitDocumentLines, type Finding, type FindingMetadata } from '../../core/validation/findings';
+import { splitDocumentLines, type Finding } from '../../core/validation/findings';
+import type { DiagnosticMetadata } from '../../core/validation/metadata';
 import { cleanDefault, cleanList, cleanName, cleanNames, cleanPath, cleanText, MAX_NAME_LENGTH } from './sanitize';
 
 const MESSAGES: Record<string, string> = {
@@ -48,7 +49,7 @@ function reference(value: unknown): string {
   return cleanName(cleanText(value, MAX_NAME_LENGTH));
 }
 
-function details(metadata: FindingMetadata | undefined): Record<string, unknown> {
+function details(metadata: DiagnosticMetadata | undefined): Record<string, unknown> {
   if (!metadata) return {};
   if ('unknownInput' in metadata) {
     return {

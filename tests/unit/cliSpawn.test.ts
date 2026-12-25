@@ -83,9 +83,9 @@ suite('CLI bundle', function () {
     assert.equal(stdout, [
       '',
       '.gitlab-ci.yml',
-      "  2:1   error    Missing required input 'region' for local include 'deploy.yml'.  missing-required-input",
-      "  4:7   warning  Unknown input 'regoin' for local include 'deploy.yml'.           unknown-input",
-      '  7:12  warning  missing_value is referenced but not assigned.                    SC2154',
+      "  2:1   error    Missing required input 'region' for local include 'deploy.yml'.                missing-required-input",
+      "  4:7   warning  Unknown input 'regoin' for local include 'deploy.yml'. Did you mean 'region'?  unknown-input",
+      '  7:12  warning  missing_value is referenced but not assigned.                                  SC2154',
       '',
       '✖ 3 problems (1 error, 2 warnings, 0 info)',
       '',

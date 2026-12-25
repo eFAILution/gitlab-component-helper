@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import type { Finding, FindingMetadata, FindingSeverity } from '../core/validation/findings';
+import type { Finding, FindingSeverity } from '../core/validation/findings';
+import type { DiagnosticMetadata } from '../core/validation/metadata';
 
 export const DIAGNOSTIC_SOURCE = 'gitlab-component-helper';
 
@@ -15,7 +16,7 @@ const SEVERITY: Record<FindingSeverity, vscode.DiagnosticSeverity> = {
  */
 export function findingToDiagnostic(finding: Finding): vscode.Diagnostic {
   const { line, startCol, endCol } = finding.range;
-  const diagnostic: vscode.Diagnostic & { metadata?: FindingMetadata } = new vscode.Diagnostic(
+  const diagnostic: vscode.Diagnostic & { metadata?: DiagnosticMetadata } = new vscode.Diagnostic(
     new vscode.Range(line, startCol, line, endCol),
     finding.message,
     SEVERITY[finding.severity]

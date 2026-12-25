@@ -60,7 +60,8 @@ function unknownInputFixes(
   metadata: UnknownInputMetadata
 ): vscode.CodeAction[] {
   const candidates = rankedReplacements(metadata);
-  if (candidates.length === 0) return [];
+  // An input that isn't on a line of its own is marked by its whole line, which must not be replaced by a name.
+  if (candidates.length === 0 || document.getText(diagnostic.range) !== metadata.unknownInput) return [];
 
   const replacements = candidates.slice(0, MAX_REPLACEMENT_SUGGESTIONS).map(name => {
     const isSuggestion = name === metadata.suggestion;
@@ -89,8 +90,10 @@ function missingInputFixes(
   metadata: MissingRequiredInputMetadata,
   siblings: readonly MissingRequiredInputMetadata[]
 ): vscode.CodeAction[] {
-  const add = quickFix(`Add required input '${metadata.missingInput}'`, diagnostic);
   const planned = planMissingInputsEdit(splitDocumentLines(document.getText()), diagnostic.range.start.line, [metadata]);
+  if (!planned) return [];
+
+  const add = quickFix(`Add required input '${metadata.missingInput}'`, diagnostic);
   add.edit = new vscode.WorkspaceEdit();
   add.edit.insert(document.uri, new vscode.Position(planned.line, planned.startCol), planned.newText);
   add.isPreferred = true;

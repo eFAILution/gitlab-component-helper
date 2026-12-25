@@ -241,7 +241,7 @@ suite('validateIncludes: input values', () => {
     const [finding] = await validate(documentWith('local: /templates/deploy.yml', 'env: banana'));
 
     assert.equal(finding.code, 'invalid-input-value');
-    assert.ok(finding.metadata && !('code' in finding.metadata));
+    assert.ok(finding.metadata && 'isLocalInclude' in finding.metadata);
   });
 
   test('an agent gets the reason, the options and the edit, and never the value', async () => {

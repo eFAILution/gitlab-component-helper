@@ -14,8 +14,7 @@ import type { LocalIncludeOutcome } from '../localInclude';
 import { splitDocumentLines, wholeLineRange, type Finding } from './findings';
 import { findLineForComponent } from './includeLines';
 import { validateInputValues } from './validateInputValues';
-import { validateLocalInclude, unknownInputRange } from './validateLocalInclude';
-import { closestInput } from './closestInputs';
+import { suggestedInput, validateLocalInclude, unknownInputRange } from './validateLocalInclude';
 import { COMPONENT_SCHEME_REGEX, matchComponentValue } from '../../utils/componentReference';
 
 const logger = Logger.getInstance();
@@ -282,9 +281,7 @@ function validateComponentInputs(
     if (!placed) {
       continue;
     }
-    // Inputs the document already provides can't be the rename target: that would duplicate a key.
-    const renameTargets = componentInputs.map(p => p.name).filter(name => !Object.prototype.hasOwnProperty.call(providedInputs, name));
-    const suggestion = closestInput(providedInput, renameTargets);
+    const suggestion = suggestedInput(providedInput, componentInputs, providedInputs);
     findings.push({
       code: 'unknown-input',
       severity: 'warning',
@@ -301,7 +298,7 @@ function validateComponentInputs(
         componentInputs: componentInputs, // Include full input details for descriptions
         // Only include the current unknown input, not all provided inputs
         currentInputOnly: true,
-        ...(suggestion ? { suggestion } : {}),
+        ...(suggestion && placed.isExact ? { suggestion } : {}),
       },
     });
   }

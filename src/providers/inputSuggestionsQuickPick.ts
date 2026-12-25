@@ -57,6 +57,7 @@ async function applyAdditions(document: vscode.TextDocument, args: InputSuggesti
     return [{ missingInput: name, inputType: input?.type ?? '', inputDefault: input?.default, inputDescription: input?.description ?? '' }];
   });
   const planned = planMissingInputsEdit(splitDocumentLines(document.getText()), args.range.start.line, specs);
+  if (!planned) return;
   const edit = new vscode.WorkspaceEdit();
   edit.insert(document.uri, new vscode.Position(planned.line, planned.startCol), planned.newText);
   await vscode.workspace.applyEdit(edit);

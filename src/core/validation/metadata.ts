@@ -6,6 +6,15 @@
 
 import type { ComponentParameter, ParameterDefault } from '../../types/git-component';
 
+/** Shared fields for diagnostics about an include's inputs. */
+interface InputMetadataBase {
+  componentName: string;
+  /** The component URL, or the path of a local include, as the document writes it. */
+  componentUrl: string;
+  /** The include is a `local:` one. */
+  isLocalInclude?: true;
+}
+
 /** Shared fields for diagnostics that point at a component reference. */
 interface ComponentRefBase {
   /** Original component URL as it appears in the document (may contain `${…}` variables). */
@@ -34,10 +43,8 @@ export interface ComponentAuthFailedMetadata extends ComponentRefBase {
 }
 
 /** Metadata attached to `code: 'unknown-input'` diagnostics (input name not in the component's spec). */
-export interface UnknownInputMetadata {
+export interface UnknownInputMetadata extends InputMetadataBase {
   code: 'unknown-input';
-  componentName: string;
-  componentUrl: string;
   /** The provided input that isn't recognised. */
   unknownInput: string;
   /** Names of every valid input the component declares — used for QuickPick suggestions. */
@@ -51,10 +58,8 @@ export interface UnknownInputMetadata {
 }
 
 /** Metadata attached to `code: 'missing-required-input'` diagnostics. */
-export interface MissingRequiredInputMetadata {
+export interface MissingRequiredInputMetadata extends InputMetadataBase {
   code: 'missing-required-input';
-  componentName: string;
-  componentUrl: string;
   /** Name of the required input that the document is missing. */
   missingInput: string;
   /** Description from the component spec, surfaced in QuickFix labels. */
@@ -68,10 +73,8 @@ export interface MissingRequiredInputMetadata {
 }
 
 /** Metadata attached to `code: 'invalid-input-value'` diagnostics (a value the component's spec rules out). */
-export interface InvalidInputValueMetadata {
+export interface InvalidInputValueMetadata extends InputMetadataBase {
   code: 'invalid-input-value';
-  componentName: string;
-  componentUrl: string;
   /** Name of the input whose value is rejected. */
   invalidInput: string;
   /** Which part of the spec rejects it. */
