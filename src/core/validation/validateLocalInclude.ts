@@ -4,10 +4,10 @@
 
 import { Logger } from '../../utils/logger';
 import { isUnsupportedLocalPath } from '../../providers/localIncludeParser';
-import type { LocalInclude } from '../../utils/includeMatcher';
+import { providedInputsOf, type LocalInclude } from '../../utils/includeMatcher';
 import type { ComponentParameter } from '../../types/git-component';
 import { wholeLineRange, type FindingRange } from './findings';
-import { findLineForComponent, findLineForInput } from './includeLines';
+import { findLineForComponent, findLineForInput, inputKeyColumn } from './includeLines';
 import type { ValidationPass } from './validateIncludes';
 
 const logger = Logger.getInstance();
@@ -36,7 +36,7 @@ export function unknownInputRange(
 
   // A precise range covers only the input name, not the entire line
   const lineText = pass.documentLines[line];
-  const inputIndex = lineText.indexOf(`${providedInput}:`);
+  const inputIndex = inputKeyColumn(lineText, providedInput);
   if (inputIndex === -1) {
     // Fallback to entire line if we can't find the input
     return { range: wholeLineRange(pass.documentLines, line) };
@@ -90,7 +90,8 @@ export async function validateLocalInclude(
     return;
   }
 
-  const providedInputs: Record<string, unknown> = include.inputs || {};
+  const providedInputs = providedInputsOf(include);
+  if (!providedInputs) return;
   const componentInputs: ComponentParameter[] = component.parameters;
 
   for (const providedInput of Object.keys(providedInputs)) {

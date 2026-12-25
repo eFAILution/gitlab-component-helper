@@ -7,7 +7,7 @@
 import { Logger } from '../../utils/logger';
 import { isAuthError } from '../../errors';
 import { countYamlAliases, findDocumentWith, MAX_YAML_ALIASES, parseYamlDocuments } from '../../utils/yamlParser';
-import { isIncludeEntry, isLocalInclude, type IncludeEntry } from '../../utils/includeMatcher';
+import { isIncludeEntry, isLocalInclude, providedInputsOf, type IncludeEntry } from '../../utils/includeMatcher';
 import type { ComponentParameter } from '../../types/git-component';
 import type { ReferenceResolver } from '../references';
 import type { LocalIncludeOutcome } from '../localInclude';
@@ -55,10 +55,6 @@ export interface ValidationPass {
   /** Prevents duplicate unknown-input findings for the same input on the same line. */
   findingKeys: Set<string>;
 }
-
-// Inputs that are really mid-edit typing or stray editor tokens: numeric keys, function-like names, 1-2 characters.
-const SUSPICIOUS_INPUT_KEY = /^(toCommandArgument|fileToCommandArgument|trimQuotes|format|splitLines|fileToCommandArgumentForPythonExt|toCommandArgumentForPythonExt)/;
-const MIN_INPUT_KEY_LENGTH = 3;
 
 /**
  * Validate the includes of a GitLab CI document.
@@ -270,20 +266,14 @@ function validateComponentInputs(
   }
 
   logger.debug(`[ValidationProvider] Component has ${component.parameters.length} parameters`, 'ValidationProvider');
-  const providedInputs = include.inputs || {};
-  const componentInputs = component.parameters;
-
-  // Defensive check: validate that provided inputs are reasonable
-  // Skip validation if inputs seem malformed (e.g., numeric keys, function names)
-  const suspiciousKeys = Object.keys(providedInputs).filter(key =>
-    /^\d+$/.test(key) || SUSPICIOUS_INPUT_KEY.test(key) || key.length < MIN_INPUT_KEY_LENGTH
-  );
-  if (suspiciousKeys.length > 0) {
-    logger.debug(`[ValidationProvider] Skipping validation due to suspicious input keys: ${suspiciousKeys.join(', ')}`, 'ValidationProvider');
+  const providedInputs = providedInputsOf(include);
+  if (!providedInputs) {
+    logger.debug(`[ValidationProvider] Skipping input validation: 'inputs' is not a mapping`, 'ValidationProvider');
     return;
   }
+  const componentInputs = component.parameters;
 
-  for (const providedInput in providedInputs) {
+  for (const providedInput of Object.keys(providedInputs)) {
     if (componentInputs.some(p => p.name === providedInput)) {
       continue;
     }

@@ -89,6 +89,21 @@ export function findLineForNextInclude(
 }
 
 /**
+ * The column where `inputName` starts on a line that sets it, or -1. Only a whole key counts, bare or quoted, so `os`
+ * is not found inside `macos:` or inside another input's value.
+ */
+export function inputKeyColumn(lineText: string, inputName: string): number {
+  const keyStart = lineText.length - lineText.trimStart().length;
+  for (const quote of ['', '"', "'"]) {
+    const key = `${quote}${inputName}${quote}`;
+    if (lineText.startsWith(key, keyStart) && /^\s*:(\s|$)/.test(lineText.slice(keyStart + key.length))) {
+      return keyStart + quote.length;
+    }
+  }
+  return -1;
+}
+
+/**
  * Locate the line of `inputName` inside the inputs block of the include at {@link includeIndex}, falling back to the
  * include's own line when the input isn't written on a line of its own (e.g. flow-style `inputs: { … }`).
  */
@@ -112,7 +127,7 @@ export function findLineForInput(
     if (lines[i].includes('inputs:')) {
       logger.debug(`[ValidationProvider] Found inputs section at line ${i}`, 'ValidationProvider');
       for (let j = i + 1; j < nextIncludeLine; j++) {
-        if (lines[j].includes(`${inputName}:`)) {
+        if (inputKeyColumn(lines[j], inputName) !== -1) {
           logger.debug(`[ValidationProvider] Found input '${inputName}' at line ${j}`, 'ValidationProvider');
           return j;
         }
