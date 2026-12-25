@@ -15,7 +15,6 @@ jobs:
     permissions:
       contents: write        # Needed to commit badge updates
       pull-requests: write   # Needed to create PRs
-      issues: write          # Needed to create TOON migration issues
 
     steps:
       - name: Checkout repository
@@ -38,3 +37,4 @@ jobs:
           mode: ${{ steps.check-aicac.outputs.mode }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           update-badge: 'true'
+          suggest-toon: 'false'  # AICaC is dropping TOON
