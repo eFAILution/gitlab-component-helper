@@ -531,6 +531,50 @@ job:
   });
 });
 
+suite('GitLabSpecParser.parse — document dividers', () => {
+  const SPEC = 'spec:\n  inputs:\n    environment:\n      default: production\n';
+  const JOBS = 'deploy:\n  script: echo\n';
+  const summary = (template: string) => {
+    const { isValidComponent, variables, description } = GitLabSpecParser.parse(template);
+    return { isValidComponent, inputs: variables.map((v) => v.name), description };
+  };
+  const component = (description = '') => ({ isValidComponent: true, inputs: ['environment'], description });
+
+  for (const [name, start] of [
+    ['a divider', '---\n'],
+    ['a divider with Windows line endings', '---\r\n'],
+    ['blank lines and a divider', '\n\n---\n'],
+    ['a divider with a comment on its line', '--- # header\n'],
+    ['a %YAML line and a divider', '%YAML 1.1\n---\n'],
+    ['a byte order mark and a divider', '\uFEFF---\n'],
+  ] as const) {
+    test(`reads the spec of a file that starts with ${name}`, () => {
+      assert.deepStrictEqual(summary(`${start}${SPEC}---\n${JOBS}`), component());
+    });
+  }
+
+  test('reads a comment above or below the first divider as the description', () => {
+    const text = 'Deploys a service to an environment';
+    assert.deepStrictEqual(summary(`# ${text}\n---\n${SPEC}---\n${JOBS}`), component(text));
+    assert.deepStrictEqual(summary(`---\n# ${text}\n${SPEC}---\n${JOBS}`), component(text));
+  });
+
+  test('reads a spec that follows the first divider with no jobs after it', () => {
+    assert.deepStrictEqual(summary(`---\n${SPEC}`), component());
+  });
+
+  test('a file whose first document holds jobs is not a component', () => {
+    const none = { isValidComponent: false, inputs: [], description: '' };
+    assert.deepStrictEqual(summary(`---\n${JOBS}`), none);
+    assert.deepStrictEqual(summary(`---\n${JOBS}---\n${SPEC}`), none);
+    assert.deepStrictEqual(summary(`${JOBS}---\n${SPEC}`), none);
+  });
+
+  test('only one leading divider is skipped, as in GitLab', () => {
+    assert.deepStrictEqual(summary(`---\n---\n${SPEC}---\n${JOBS}`), { isValidComponent: false, inputs: [], description: '' });
+  });
+});
+
 suite('GitLabSpecParser.parse — description extraction', () => {
   test('extracts description from a leading `#` comment', () => {
     const template = `# Deploys a service to the target environment

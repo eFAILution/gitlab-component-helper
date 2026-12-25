@@ -307,6 +307,22 @@ suite('catalog pipeline — filtering', () => {
     );
   });
 
+  test('a template that starts with a divider is listed with its inputs', async () => {
+    const http = new MockHttpClient({
+      [treeUrl('templates')]: [makeTemplateItem('deploy.yml')],
+      [rawUrl('templates/deploy.yml')]: `---\n${TEMPLATE_DEPLOY}`,
+    });
+
+    const components = await runPipeline(http);
+    const [plain] = await runPipeline(new MockHttpClient({
+      [treeUrl('templates')]: [makeTemplateItem('deploy.yml')],
+      [rawUrl('templates/deploy.yml')]: TEMPLATE_DEPLOY,
+    }));
+
+    assert.deepStrictEqual(components, [plain]);
+    assert.ok(plain.variables.length > 0);
+  });
+
   test('empty templates directory yields no components', async () => {
     const http = new MockHttpClient({ [treeUrl('templates')]: [] });
     assert.deepStrictEqual(await runPipeline(http), []);
