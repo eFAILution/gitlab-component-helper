@@ -34,6 +34,9 @@
 
 ## See it in action
 
+[![AICaC](https://img.shields.io/badge/AICaC-Comprehensive-success.svg)](https://github.com/eFAILution/AICaC)
+
+
 Pick inputs in the details panel and watch the YAML it will insert update as you go.
 
 ![The details panel previewing the YAML as inputs change](images/screenshots/details-preview.gif)
