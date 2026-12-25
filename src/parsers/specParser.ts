@@ -31,6 +31,24 @@ export interface ParsedSpec {
   isValidComponent: boolean;
 }
 
+/** Where GitLab divides a file into the spec header and the jobs. Text may follow on the same line. */
+const DOCUMENT_DIVIDER = /^---(?=\s|$)/gm;
+
+/** Whether `text` holds only blank lines, comments, and `%YAML` lines. */
+function hasNoContent(text: string): boolean {
+  return text.split(/\r\n|\r|\n/).every((line) => /^\uFEFF?\s*(?:[#%]|$)/.test(line));
+}
+
+/**
+ * The part of a template that can hold its `spec`: everything before the divider that ends the first document. As in
+ * GitLab, one divider with no content before it starts the file and ends nothing.
+ */
+function readSpecSection(content: string): string {
+  const dividers = content.matchAll(DOCUMENT_DIVIDER);
+  const first = content.slice(0, dividers.next().value?.index);
+  return hasNoContent(first) ? content.slice(0, dividers.next().value?.index) : first;
+}
+
 /**
  * Unified parser for GitLab CI/CD component specs
  * Handles both new format (spec.inputs) and legacy format (spec.variables)
@@ -61,12 +79,8 @@ export class GitLabSpecParser {
       let extractedDescription = '';
       let extractedVariables: ComponentVariable[] = [];
 
-      // Split content by the GitLab component spec separator '---'
-      // Everything before '---' is the spec section, everything after is the CI/CD job definitions
-      const parts = content.split(/^---\s*$/m);
-      const specSection = parts[0] || '';
+      const specSection = readSpecSection(content);
 
-      logger.debug(`${logPrefix} Found ${parts.length} sections (spec + jobs)`, 'SpecParser');
       logger.debug(`${logPrefix} Spec section length: ${specSection.length} chars`, 'SpecParser');
 
       // Check if this file has a valid spec section - required for GitLab CI/CD components

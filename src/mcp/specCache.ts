@@ -12,7 +12,7 @@ import type { SpecComponent } from './tools/getComponentSpec';
 
 export const SPEC_CACHE_KEY = 'mcp-spec-cache';
 /** Bump when the parser reads specs differently: tag-pinned entries are never fetched again otherwise. */
-const SPEC_CACHE_SCHEMA = 3;
+const SPEC_CACHE_SCHEMA = 4;
 /** Enough for a large monorepo's includes; the oldest entries go first past this. */
 export const MAX_SPEC_ENTRIES = 500;
 
