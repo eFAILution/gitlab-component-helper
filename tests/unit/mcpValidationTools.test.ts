@@ -113,6 +113,18 @@ suite('MCP validation tools', () => {
     assert.deepStrictEqual(await renames('unused.gitlab-ci.yml', ['environment: a', 'stgae: build']), [['stage']]);
   });
 
+  test('no rename when two inputs of one include look like the same one', async () => {
+    const include = (inputs: string[]) => ['  - component: gitlab.com/group/proj/deploy@1.4.0', '    inputs:', ...inputs.map((line) => `      ${line}`)];
+    const renames = async (...includes: string[][]) => {
+      writeFileSync(join(root, 'typos.gitlab-ci.yml'), ['include:', ...includes.flat(), ''].join('\n'));
+      const { data } = await tools.validate_ci_file.run({ path: 'typos.gitlab-ci.yml', checks: ['inputs'] });
+      return (data.findings as Array<{ suggestedEdits?: Array<{ newText: string }> }>).map((finding) => finding.suggestedEdits?.map((edit) => edit.newText));
+    };
+
+    assert.deepStrictEqual(await renames(include(['environment: a', 'stgae: build', 'stag: test'])), [undefined, undefined]);
+    assert.deepStrictEqual(await renames(include(['environment: a', 'stgae: build']), include(['environment: a', 'stag: test'])), [['stage'], ['stage']]);
+  });
+
   test('provided input values never appear in the output', async () => {
     const { data } = await tools.validate_ci_file.run({ path: '.gitlab-ci.yml' });
 

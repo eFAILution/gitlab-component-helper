@@ -45,12 +45,16 @@ export interface ComponentAuthFailedMetadata extends ComponentRefBase {
 /** Metadata attached to `code: 'unknown-input'` diagnostics (input name not in the component's spec). */
 export interface UnknownInputMetadata extends InputMetadataBase {
   code: 'unknown-input';
+  /** Position of the include in the file's list, so findings of one include can be told from another's. */
+  includeIndex: number;
   /** The provided input that isn't recognised. */
   unknownInput: string;
   /** Names of every valid input the component declares. */
   availableInputs: string[];
   /** The available inputs this include doesn't set yet. A rename may only pick from these, or it would repeat a key. */
   unusedInputs: string[];
+  /** Every unrecognised input of this include, this one too. Two of them can be typos of the same input. */
+  unknownInputs: string[];
   /** Full input declarations from the component spec — used for description/type/default rendering. */
   componentInputs: ComponentParameter[];
   /** Marks this as a single-input diagnostic so the code action only replaces this one input. */
@@ -62,6 +66,8 @@ export interface UnknownInputMetadata extends InputMetadataBase {
 /** Metadata attached to `code: 'missing-required-input'` diagnostics. */
 export interface MissingRequiredInputMetadata extends InputMetadataBase {
   code: 'missing-required-input';
+  /** Position of the include in the file's list, so findings of one include can be told from another's. */
+  includeIndex: number;
   /** Name of the required input that the document is missing. */
   missingInput: string;
   /** Description from the component spec, surfaced in QuickFix labels. */

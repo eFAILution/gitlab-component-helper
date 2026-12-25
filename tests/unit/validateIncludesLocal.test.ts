@@ -57,12 +57,14 @@ suite('validateIncludes: local includes over tests/fixtures', () => {
         range: { line: 5, startCol: 6, endCol: 17 },
         metadata: {
           code: 'unknown-input',
+          includeIndex: 0,
           componentName: 'nx-test.yml',
           componentUrl: localPath,
           isLocalInclude: true,
           unknownInput: 'bogus_input',
           availableInputs: ['job_name', 'runner_tag', 'job_type', 'git_depth'],
           unusedInputs: ['runner_tag', 'git_depth'],
+          unknownInputs: ['bogus_input'],
           componentInputs: NX_TEST_INPUTS,
           currentInputOnly: true,
         },
@@ -75,6 +77,7 @@ suite('validateIncludes: local includes over tests/fixtures', () => {
         range: { line: 1, startCol: 0, endCol: 48 },
         metadata: {
           code: 'missing-required-input',
+          includeIndex: 0,
           componentName: 'nx-test.yml',
           componentUrl: localPath,
           isLocalInclude: true,
@@ -124,15 +127,31 @@ suite('validateIncludes: local includes over tests/fixtures', () => {
     );
     assert.deepStrictEqual(findings[0].metadata, {
       code: 'unknown-input',
+      includeIndex: 1,
       componentName: 'deploy.yml',
       componentUrl: 'duplicate-include/templates/deploy.yml',
       isLocalInclude: true,
       unknownInput: 'target_cluster',
       availableInputs: ['job_name', 'cluster', 'region'],
       unusedInputs: ['cluster', 'region'],
+      unknownInputs: ['target_cluster'],
       componentInputs: DEPLOY_INPUTS,
       currentInputOnly: true,
     });
+  });
+
+  test('fix all leaves two typos of the same input alone', async () => {
+    const lines = ['include:', '  - local: /deploy.yml', '    inputs:', '      cluster: a', '      regoin: us-east-1', '      regio: us-west-1'];
+    const findings = await validateIncludes({
+      text: lines.join('\n'),
+      file: '/repo/.gitlab-ci.yml',
+      resolveReference: async () => ({ resolved: false, reason: { kind: 'no-context' } }),
+      components: noComponents,
+      resolveLocalInclude: async () => ({ kind: 'component', component: { name: 'deploy.yml', parameters: DEPLOY_INPUTS.slice(1) } }),
+    });
+
+    assert.equal(findings.length, 2);
+    assert.deepStrictEqual(planFixes(lines, findings, { includeVersionUpdates: false }), []);
   });
 
   test('fix all repairs a mistyped name and adds the missing input, as for a component', async () => {
