@@ -51,6 +51,18 @@ export function isLocalInclude(entry: IncludeEntry): entry is LocalInclude {
 }
 
 /**
+ * The inputs an include provides, by name. While someone types the first name, `inputs` is still a plain string
+ * (`inputs: st`), which has no names to check.
+ *
+ * @param entry An include entry already validated by {@link isIncludeEntry}.
+ * @returns The `inputs` mapping, `{}` when the include has none, or `null` when `inputs` is not a mapping.
+ */
+export function providedInputsOf(entry: IncludeEntry): Record<string, unknown> | null {
+    const inputs: unknown = entry.inputs ?? {};
+    return isYamlNode(inputs) ? inputs : null;
+}
+
+/**
  * The YAML key and its URL/path value for an include entry — the two strings needed to locate the entry's line in
  * the document.
  *
