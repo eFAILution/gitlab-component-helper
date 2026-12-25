@@ -201,23 +201,23 @@ CI files are recognised at `.gitlab-ci.yml`, `.gitlab-ci.yaml`, and anywhere und
 </details>
 
 <details>
-<summary><strong>Template header comments (for component authors)</strong></summary>
+<summary><strong>Component descriptions (for component authors)</strong></summary>
 <br>
 
-Add header comments to the top of a template to show consistent context in the Component Browser. Supported keys are `summary`, `usage`, and `note`.
+The browser and hover show the first of these that exists:
+
+1. [`spec:description`](https://docs.gitlab.com/ci/yaml/#specdescription) in the template.
+2. The first comment at the top of the template. License texts, editor settings and plain "GitLab CI component" banners are skipped.
+3. The project description, or the opening paragraph of `README.md` next to the template or at the repository root.
+
+A `local:` include shows only what its own file says (1 or 2).
 
 ```yaml
-# @gitlab-component-helper: summary: Push a Helm chart to Sonic
-# @gitlab-component-helper: usage: include + set SONIC_TARGET_* variables
-# @gitlab-component-helper: note: Requires a protected ref for publish
+spec:
+  description: Push a Helm chart to your registry
+  inputs:
+    chart_name:
 ```
-
-- The short prefix `# @gch:` works too.
-- Headers must come before any non-comment content.
-- Multiple `note` lines are allowed.
-- The section stays hidden when no header is present.
-
-When a component or project has no description, the browser and hover use the opening paragraph of its `README.md`, checked next to the template first and then at the repository root.
 
 </details>
 

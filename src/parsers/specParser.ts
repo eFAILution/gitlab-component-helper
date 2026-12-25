@@ -2,6 +2,7 @@ import { Logger } from '../utils/logger';
 import { ParseError } from '../errors/types';
 import type { ParameterDefault } from '../types/git-component';
 import { readSpecInputs } from './specInputs';
+import { readTemplateDescription } from './templateDescription';
 
 const logger = Logger.getInstance();
 
@@ -72,17 +73,10 @@ export class GitLabSpecParser {
       // Files without a spec section are not components (e.g., YAML anchors/fragments)
       const hasSpecSection = specSection.match(/^spec:\s*$/m) !== null;
 
-      // Extract description from comment at top of file
-      // Note: GitLab component specs don't have spec.description field
-      const commentMatch = specSection.match(/^#\s*(.+?)$/m);
-      if (commentMatch && !commentMatch[1].toLowerCase().includes('gitlab') && !commentMatch[1].toLowerCase().includes('ci')) {
-        extractedDescription = commentMatch[1].trim();
-        logger.debug(`${logPrefix} Found comment description: ${extractedDescription}`, 'SpecParser');
-      }
-
       // Extract variables from GitLab CI/CD component spec format - ONLY from spec section
       try {
         const spec = readSpecInputs(specSection);
+        extractedDescription = readTemplateDescription(specSection, spec.kind === 'spec' ? spec.description : undefined);
         if (spec.kind === 'invalid') {
           logger.debug(`${logPrefix} Spec section is not valid YAML (${spec.reason}); no inputs extracted`, 'SpecParser');
         } else if (spec.kind === 'spec' && spec.inputs) {

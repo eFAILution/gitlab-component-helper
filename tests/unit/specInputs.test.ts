@@ -169,6 +169,16 @@ suite('parseLocalIncludeText', () => {
     assert.deepEqual(outcome.kind === 'component' ? outcome.component.parameters.map((p) => p.name) : null, ['stage']);
   });
 
+  test('describes a local include by its template, and still says where it is', () => {
+    const describe = (text: string) => {
+      const outcome = parseLocalIncludeText('templates/build.yml', text, 'templates/build.yml');
+      return outcome.kind === 'component' ? outcome.component.description : undefined;
+    };
+
+    assert.equal(describe(`# Builds the image\n${SPEC}`), 'Builds the image\n\nLocal include: `templates/build.yml`');
+    assert.equal(describe(SPEC), 'Local include: `templates/build.yml`');
+  });
+
   test('reads inputs the same way as a remote template', () => {
     const outcome = parseLocalIncludeText(
       'templates/build.yml',

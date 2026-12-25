@@ -175,6 +175,7 @@ export async function fetchAllTemplateFiles(
  * @param fetchOptions Optional request headers.
  * @param onReadError Called with the error when a raw-file request fails (except 403 and 404). A template that
  *                    fetched but doesn't parse is not a read error.
+ * @param projectDescription Shown when neither the template nor a README has a description.
  * @returns One `ParsedCatalogComponent` per surviving file.
  */
 export async function buildCatalogComponents(
@@ -186,6 +187,7 @@ export async function buildCatalogComponents(
   batchSize: number,
   fetchOptions?: { headers?: Record<string, string> },
   onReadError?: (error: unknown) => void,
+  projectDescription?: string,
 ): Promise<ParsedCatalogComponent[]> {
   const results = await http.processBatch(
     [...yamlFiles],
@@ -208,11 +210,11 @@ export async function buildCatalogComponents(
         const parsedSpec = GitLabSpecParser.parse(content, relativePath);
         if (!parsedSpec.isValidComponent) return null;
 
-        // No spec description → fall back to the component's README (its dir, then repo root).
+        // The template's own description, then the component's README (its dir, then repo root), then the project's.
         let description = parsedSpec.description?.trim() || '';
         if (!description) {
           const readmeDirs = [readmeDirForTemplate(file.path), ''];
-          description = firstParagraph((await fetchReadme(http, apiBaseUrl, projectId, ref, readmeDirs, fetchOptions)) ?? undefined) || '';
+          description = firstParagraph((await fetchReadme(http, apiBaseUrl, projectId, ref, readmeDirs, fetchOptions)) ?? undefined) || projectDescription?.trim() || '';
         }
 
         return {

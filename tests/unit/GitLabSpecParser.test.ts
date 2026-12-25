@@ -5,8 +5,7 @@
  * Imports the real `GitLabSpecParser` from src/. Each suite covers a distinct phase of `parse`:
  *  - `spec.inputs extraction` — pre-`---` inputs walk, ignoring post-`---` job sections.
  *  - `description extraction` — top-of-file `#` comment, with generic GitLab/CI banner comments filtered out.
- *    Replaces the legacy `description-extraction` and `fallback-behavior` tests, which asserted against a phantom
- *    `spec.description` regex that production never implemented.
+ *    `spec:description` wins over a comment.
  */
 
 import * as assert from 'node:assert/strict';
@@ -589,6 +588,53 @@ spec:
     );
     assert.strictEqual(parsed.variables.length, 1);
     assert.strictEqual(parsed.variables[0].name, 'foo');
+  });
+
+  const describe = (...header: string[]): string | undefined =>
+    GitLabSpecParser.parse([...header, 'spec:', '  inputs:', '    foo:', '# not at the top', '      default: bar'].join('\n')).description;
+
+  test('keeps a comment that mentions GitLab or has "ci" inside a word', () => {
+    assert.strictEqual(describe('# Decides which services to deploy'), 'Decides which services to deploy');
+    assert.strictEqual(describe('# Publish a Helm chart to GitLab'), 'Publish a Helm chart to GitLab');
+  });
+
+  test('skips banners, tool settings and licence lines to reach the description', () => {
+    assert.strictEqual(
+      describe('# yaml-language-server: $schema=x', '# SPDX-License-Identifier: MIT', '# =====', '# GitLab CI component', '', '## Builds the image'),
+      'Builds the image',
+    );
+  });
+
+  test('skips a whole license text, but not a description that mentions a license', () => {
+    assert.strictEqual(
+      describe('# Copyright 2024 Acme', '#', '# Licensed under the Apache License, Version 2.0 (the "License");', '# you may not use this file', '#', '# Unless required by law', '', '# Builds the image'),
+      'Builds the image',
+    );
+    assert.strictEqual(describe('# MIT License', '#', '# Copyright (c) 2024'), '');
+    assert.strictEqual(describe('# Scans dependencies for license issues'), 'Scans dependencies for license issues');
+  });
+
+  test('joins a sentence that wraps onto the next line', () => {
+    assert.strictEqual(describe('# Builds the image and', '# pushes it to the registry.', '# more notes'), 'Builds the image and pushes it to the registry.');
+    assert.strictEqual(describe('# Deploys charts', '# Needs a cluster token'), 'Deploys charts');
+  });
+
+  test('skips commented-out settings, file paths and linter switches', () => {
+    assert.strictEqual(describe('# templates/deploy.yml', '# shellcheck disable=SC2086', '# include:', '#   - local: x.yml', '# Deploys charts'), 'Deploys charts');
+  });
+
+  test('takes the summary of the header format the README used to document', () => {
+    assert.strictEqual(describe('# @gch: usage: include it', '# @gitlab-component-helper: summary: Push a chart'), 'Push a chart');
+  });
+
+  test('a comment below the first line of content is not a description', () => {
+    assert.strictEqual(describe(), '');
+  });
+
+  test('`spec:description` wins over a comment', () => {
+    const parsed = GitLabSpecParser.parse('# A comment\nspec:\n  description: "Scans the image"\n  inputs:\n    foo:\n');
+
+    assert.strictEqual(parsed.description, 'Scans the image');
   });
 
   test('trims surrounding whitespace from the captured comment', () => {
