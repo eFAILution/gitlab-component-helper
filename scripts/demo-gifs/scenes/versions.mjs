@@ -36,7 +36,7 @@ export async function perform(page) {
   await sleep(1200);
   await moveTo(page, 1100, 650, 600);
   await sleep(800);
-  await runCommand(page, 'GitLab CI: Update All Component Versions to Latest', { typeText: (t) => typeSlow(page, t, 45) });
+  await runCommand(page, 'GitLab Components: Update All Component Versions to Latest', { typeText: (t) => typeSlow(page, t, 45) });
   await sleep(3500);
   await page.keyboard.press('Meta+S');
   await sleep(2500);

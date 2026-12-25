@@ -52,9 +52,6 @@ A mistyped input gets a "Did you mean" and a one-click rename. The status bar co
 
 ## Quick start
 
-[![AICaC](https://img.shields.io/badge/AICaC-Comprehensive-success.svg)](https://github.com/eFAILution/AICaC)
-
-
 1. Install **GitLab Component Helper** from the Extensions view, or run `code --install-extension eFAILution.gitlab-component-helper`.
 2. Open a `.gitlab-ci.yml` and type `component:`. Suggestions come with versions already filled in.
 3. Hover any component URL to read its docs and inputs.
@@ -68,7 +65,15 @@ Using Copilot Chat? Turn on `gitlabComponentHelper.mcp.enabled` and let the agen
 
 ### Browse and insert
 
-The Component Browser lists every component from your configured projects and groups, on any GitLab instance. Search to filter, pick a version, and insert it, with its inputs stubbed out if you want them. It works from the keyboard:
+The Component Browser lists every component from your projects and groups, on any GitLab instance. Search, pick a version, and insert it, with its inputs filled in as placeholders if you want them.
+
+The details panel shows a component's inputs and the exact YAML it will insert. **Raw YAML** shows the original template.
+
+Component data is cached for an hour. Nothing is fetched until you use a GitLab CI file or run a command that needs components.
+
+<details>
+<summary><strong>Keyboard shortcuts in the browser</strong></summary>
+<br>
 
 | Key | What it does |
 | --- | --- |
@@ -79,22 +84,18 @@ The Component Browser lists every component from your configured projects and gr
 | `Space` | Open the component's details |
 | `V` | Choose a version for the focused component |
 
-The details panel shows a component's inputs, with a live **Will insert** preview of the exact YAML as you change them, and a copy button. A **Raw YAML** toggle shows the original template. **Details** on a hover opens the same panel.
+</details>
 
 ### Complete as you type
 
-Context-aware completion for component paths, versions, and input names. GitLab CI/CD variables such as `$CI_SERVER_FQDN` and `$CI_PROJECT_PATH` are resolved in component URLs.
+You get suggestions for component paths, versions, and input names. Variables such as `$CI_SERVER_FQDN` and `$CI_PROJECT_PATH` work in component URLs.
 
-- Version completion after `@` lists the newest versions first, marks the latest stable release and any version already used in the file, and preselects the one a plain insert would pin.
-- Picking a component inserts it with an `inputs:` block, each required input as a tab stop, when the include has none yet.
-
-![Autocompleting a component and picking its version](https://github.com/user-attachments/assets/84e9a936-ed33-471b-8f59-5e8126b23577)
+- After `@`, versions are listed newest first. The latest stable release and any version already in the file are marked.
+- Picking a component also adds an `inputs:` block with its required inputs, when the include has none yet.
 
 ### Docs on hover
 
-Hover a component to see its description, inputs, defaults, and version status. If a component has no description of its own, the opening paragraph of its `README.md` stands in. The hover ends with actions: **Update to `X.Y.Z`** when a newer stable release exists and **Details** to open the details panel. Ctrl+click (Cmd+click on macOS) the component to open its template on GitLab. When the template file isn't known yet, the hover adds **Open in GitLab** for the project page instead.
-
-![Hovering a component and one of its inputs](https://github.com/user-attachments/assets/4c945758-e077-4890-8285-cf69dfb16891)
+Hover a component to see its description, inputs, defaults, and whether a newer version exists. The links at the bottom update it or show its details. Ctrl+click (Cmd+click on macOS) goes to its template on GitLab.
 
 ### Inputs that check themselves
 
@@ -106,18 +107,8 @@ Inputs are checked as you type. Unknown names and missing required inputs get fl
   "editor.codeActionsOnSave": { "source.fixAll.gitlabComponents": "explicit" }
   ```
 
-- A **status bar** item counts the components in the current CI file and how many have updates. Click it to update them all.
-- A **code lens** above each include shows the component name, **Update to `X.Y.Z`**, **Details**, and how many required inputs are missing. Turn it off with `gitlabComponentHelper.codeLens.enabled`.
-
-```yaml
-include:
-  - component: gitlab.com/components/terraform@v1.0.0
-    inputs:
-      terraform_version: "1.5.0"
-      workspace: "default"
-```
-
-![Fixing a mistyped input, then filling a local template's inputs](https://github.com/user-attachments/assets/97f44dd4-105b-4002-9bf5-8584cfee0940)
+- The **status bar** counts the components in the file and how many have updates. Click it to update them all.
+- A **code lens** above each include shows its name, updates, details, and how many required inputs are missing.
 
 ### Local includes too
 
@@ -135,51 +126,19 @@ include:
 
 When a component is pinned to a semantic version (`X.Y.Z`, optionally `v`-prefixed), the extension checks for a newer **stable** release:
 
-- Hover shows `✓ up to date` or `⚠️ update available` next to your version.
-- An outdated pin gets an information squiggle (change it with `gitlabComponentHelper.versionCheck.severity`) with an **Update to `X.Y.Z`** Quick Fix (`Ctrl+.` / `Cmd+.`).
-- **GitLab Components: Update All Component Versions to Latest** bumps every outdated pin in the file at once.
+- Hover shows whether your version is up to date.
+- An outdated pin gets a blue underline and an **Update to `X.Y.Z`** Quick Fix (`Ctrl+.` / `Cmd+.`).
+- **GitLab Components: Update All Component Versions to Latest** updates every outdated pin in the file.
 
 ![Updating an outdated pin with a Quick Fix, then updating the rest](https://github.com/user-attachments/assets/85ecce79-7187-42b3-9b97-c88437026e1c)
 
-Floating refs (`main`, `latest`, `~latest`), partial pins (`1`, `1.2`), and commit SHAs are left alone, and pre-releases are never suggested. The check runs when a CI file is opened or saved and reuses the version cache.
+Branches, `~latest`, partial versions (`1`, `1.2`), and commit SHAs are left alone, and pre-releases are never suggested. You can also [choose a default version for a component](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/settings.md#choose-a-default-version-for-a-component).
 
-<details>
-<summary><strong>Choosing a default version per component</strong></summary>
-<br>
+### Shell colours and ShellCheck
 
-Completion and the Component Browser offer the same default for each component: the highest semantic version, falling back to `main` or `master` when the project has no releases.
+Job scripts are coloured as shell. With [ShellCheck](https://www.shellcheck.net/) installed, they are also checked as you edit, with Quick Fixes to silence a finding. The checks know how GitLab runs jobs, so a variable set in `before_script` counts in `script`.
 
-To change that, open the Component Browser, load a component's versions, and right-click the version dropdown:
-
-- **Set as Default Version** pins the version you picked.
-- **Always Use Latest** always offers the highest stable version.
-
-Choosing one replaces the other. The choice is saved in `gitlabComponentHelper.versionPreferences` in your user settings, keyed by `<instance>/<project path>/<component>`, with `~latest` meaning Always Use Latest. You can edit or clear it there. A workspace entry for the same component wins over your user setting.
-
-</details>
-
-### Scripts read as shell
-
-Job `before_script`, `script` and `after_script` blocks are coloured as shell, the way they would be in a `.sh` file, while the rest of the file keeps its YAML colours.
-
-- Only job-level keys count, so a component input or a global variable named `script` stays YAML. So do `!reference` tags, aliases, and the `- ` and `|` markers.
-- It works with VS Code's YAML grammar and with Red Hat's.
-- Grammars can't see file names, so `script:` keys in other YAML files are coloured too.
-- If [YAML with Script](https://marketplace.visualstudio.com/items?itemName=matthiesen-technology.yaml-with-script) is installed, its colouring wins. Disable it to use this one.
-
-### Scripts checked with ShellCheck
-
-Install [ShellCheck](https://www.shellcheck.net/) (`brew install shellcheck`, `apt install shellcheck` or `winget install koalaman.shellcheck`) and job scripts are checked as you edit. Findings appear in the Problems panel, each linked to its wiki page. Without ShellCheck you get one message, and linting is skipped.
-
-The checks follow how GitLab runs jobs, so you don't get noise:
-
-- Only job-level script keys are checked, not a component input named `script`.
-- A job's `before_script` and `script` run in one shell, so variables set in `before_script` count. That's its own `before_script`, or one inherited through `extends`, from `default:` or the global one.
-- Variables from `variables:`, `rules: variables:` and `parallel: matrix:` aren't reported as unassigned. List project or group CI/CD variables in `gitlabComponentHelper.shellcheck.knownVariables`.
-- Comparing or testing an input, as in `if [ "$[[ inputs.mode ]]" == "fast" ]`, isn't reported, since GitLab fills the value in per pipeline.
-- `!reference` tags and aliases are checked where they're defined.
-
-To silence a finding, use the Quick Fix (`Ctrl+.` / `Cmd+.`). **Disable SC#### for this command** adds a `# shellcheck disable=` line above it, inside `|` blocks. **Ignore SC#### in workspace settings** adds the code to `gitlabComponentHelper.shellcheck.exclude`. Set `gitlabComponentHelper.shellcheck.shell` to match your job images (default `bash`).
+See [job scripts](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/scripts.md) for how to install and tune it.
 
 ### Private components
 
@@ -191,56 +150,23 @@ Add a private project or group with **GitLab Components: Add Component Project/G
 
 > **Heads up:** the old `gitlabComponentHelper.gitlabToken` setting stores tokens in plain text and is deprecated. Re-add the source with the command above, then clear that field.
 
-### Fast on big catalogs
-
-Component data is cached (one hour by default) and API calls are batched, so large groups stay responsive. The extension does nothing on the network until you open a GitLab CI file or run a command that needs components, and the browser code loads only when you open it.
-
 ### Let Copilot fix your components (beta)
 
-The extension includes an MCP server, so AI agents can check your components the same way the editor does. In Copilot Chat agent mode, the agent can find unknown or missing inputs and outdated versions, look up the exact inputs a component version takes, and apply the fixes. It can also suggest components for a new pipeline, but only from the sources in your own settings. Your editor's normal approval flow still applies.
+The extension includes an MCP server, which lets AI agents check your components the way the editor does. In Copilot Chat, the agent can find wrong inputs and old versions, look up the inputs a component takes, and suggest components from your own sources.
 
 It's off by default. To try it:
 
 1. In your **user** settings, turn on `gitlabComponentHelper.mcp.enabled`.
-2. Open Copilot Chat, switch to **Agent**, and check that **GitLab Component Helper** is enabled in the tools picker. VS Code may ask you to trust the server the first time.
-3. Ask something like:
-   - "Find and fix the GitLab CI component problems in this repo."
-   - "What inputs does `gitlab.com/components/opentofu/full-pipeline@4.9.0` take, and which am I missing?"
-   - "Are any of my components out of date?"
-   - "Set up CI for this repo with our components."
+2. Start Copilot Chat, switch to **Agent**, and check that **GitLab Component Helper** is enabled in the tools picker. VS Code may ask you to trust the server the first time.
+3. Ask something like "Find and fix the GitLab CI component problems in this repo."
 
-| Tool | What the agent gets |
-|------|---------------------|
-| `validate_ci_file` | Unknown and missing inputs, outdated versions, and broken local includes, with suggested edits |
-| `check_component_versions` | Outdated components and the version to move to |
-| `get_component_spec` | A component's inputs at a version: type, required, default, allowed values, description |
-| `list_component_versions` | Available versions and the latest stable one |
-| `list_component_usages` | Every component and local include in a file or the workspace |
-| `search_components` | Components from your sources that match plain words, with a short description and input names |
-| `draft_component_include` | An `include:` entry pinned to the latest stable version, with required inputs filled in or marked `TODO: set value` |
+The server only reads. It suggests edits, and the agent applies them through your editor's normal approval. Your tokens only go to the GitLab instances in your user settings or saved tokens, and never appear in results or logs.
 
-The server only reads. It never edits files itself: it suggests edits and the agent applies them. It also keeps your tokens safe:
-
-- Your tokens go to the server through a one-time private file that's deleted right away. They're never in tool results or logs.
-- Tokens are only sent to GitLab instances from your user settings or saved tokens. A cloned repo can't add hosts.
-- Files are only read inside your open workspace folders.
-
-It also works with other MCP clients, like Claude Code and Cursor, through npm: `npx -y gitlab-component-helper`. See the [npm package](https://www.npmjs.com/package/gitlab-component-helper) to set it up with your own components, and the [MCP server guide](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/mcp.md) for everything else.
+Claude Code, Cursor and other MCP clients can run it from npm: `npx -y gitlab-component-helper`. The [MCP server guide](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/mcp.md) covers setup, tools, and limits. The [npm package](https://www.npmjs.com/package/gitlab-component-helper) page shows how to add your own components and a token.
 
 ### Check CI files in your pipeline
 
-The `gitlab-ci-check` command runs the same checks in CI: component inputs, local includes, component versions, and ShellCheck on job scripts. It fails the job on errors and writes a GitLab Code Quality report for the merge request widget.
-
-The [CLI guide](https://www.npmjs.com/package/gitlab-ci-check) has a GitLab CI/CD component that runs it with pinned versions and caching. Save it in a component project, then include it:
-
-```yaml
-include:
-  - component: $CI_SERVER_FQDN/my-group/ci-components/gitlab-ci-check@1.0.0
-    inputs:
-      fail-on: warning
-```
-
-See the [CLI guide](https://www.npmjs.com/package/gitlab-ci-check) for tokens, file selection and options.
+The `gitlab-ci-check` command runs the same checks in a pipeline. It fails the job on errors and writes a GitLab Code Quality report for the merge request. The [CLI guide](https://www.npmjs.com/package/gitlab-ci-check) shows how to set it up.
 
 ## Configuration
 
@@ -249,9 +175,12 @@ Most people only need component sources. Add them with the command above, or in 
 ```jsonc
 "gitlabComponentHelper.componentSources": [
   { "name": "OpenTofu Components", "path": "components/opentofu", "gitlabInstance": "gitlab.com" },
-  { "name": "Internal CI Components", "path": "devops/ci-components", "gitlabInstance": "gitlab.company.com" }
+  { "name": "Internal CI Components", "path": "devops/ci-components", "gitlabInstance": "gitlab.company.com" },
+  { "name": "Platform group", "path": "platform", "gitlabInstance": "gitlab.company.com", "type": "group" }
 ]
 ```
+
+This list replaces the default one.
 
 CI files are recognised at `.gitlab-ci.yml`, `.gitlab-ci.yaml`, and anywhere under `.gitlab/`. Keep pipelines somewhere else? Add globs. They're merged with the defaults and match at any depth:
 
@@ -303,44 +232,17 @@ Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type **GitLab Comp
 | **Reset Cache** | Clear all cached data |
 | **Show Cache Status** | Show cache info and stats |
 
-The debugging commands `gitlab-component-helper.debugCache`, `gitlab-component-helper.showPerformanceStats` and `gitlab-component-helper.testProviders` are hidden from the palette. They still run if you bind them to a key.
-
 ## Settings reference
 
-Every setting is also editable from the Settings UI under **GitLab Component Helper**.
+The [settings page](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/settings.md) lists all of them. These are the ones people change most:
 
-<details>
-<summary><strong>All settings</strong></summary>
-<br>
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `gitlabComponentHelper.componentSources` | array | _see [Configuration](#configuration)_ | GitLab repositories with reusable components. Each item takes `name`, `path`, `gitlabInstance`, and optionally a `discovery` block or a `tagPattern` (see the advanced guides). |
-| `gitlabComponentHelper.additionalFileGlobs` | array | `[]` | Extra GitLab CI file globs, merged with the built-in defaults. Patterns match at any depth (e.g. `ci/*.yml` → `**/ci/*.yml`). |
-| `gitlabComponentHelper.versionCheck.enabled` | boolean | `true` | Warn when a component pinned to a semantic version has a newer stable release. Checked on open/save. |
-| `gitlabComponentHelper.versionCheck.severity` | string | `information` | Severity of the "newer version available" diagnostic. One of `warning`, `information`. |
-| `gitlabComponentHelper.codeLens.enabled` | boolean | `true` | Show a code lens above each component include with its name, an update to the latest version, a details link, and a count of missing required inputs. |
-| `gitlabComponentHelper.mcp.enabled` | boolean | `false` | Offer the bundled [MCP server](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/mcp.md) to Copilot Chat and other in-editor AI clients. When one starts it, it gets your workspace folders and the tokens for your user-level instances. Application scope only. |
-| `gitlabComponentHelper.versionPreferences` | object | `{}` | Version offered per component, keyed by `<instance>/<project path>/<component>`: a version, or `~latest` for the highest stable version. Set via **Set as Default Version** or **Always Use Latest** in the Component Browser. |
-| `gitlabComponentHelper.shellcheck.enabled` | boolean | `true` | Lint CI script blocks with ShellCheck. Skipped when ShellCheck isn't installed. |
-| `gitlabComponentHelper.shellcheck.path` | string | `""` | Path to the `shellcheck` binary; empty uses `PATH`. User or machine settings only. |
-| `gitlabComponentHelper.shellcheck.shell` | string | `bash` | Dialect to check against. One of `sh`, `bash`, `dash`, `ksh`, `busybox`. |
-| `gitlabComponentHelper.shellcheck.severity` | string | `warning` | Minimum severity reported. One of `error`, `warning`, `info`, `style`. |
-| `gitlabComponentHelper.shellcheck.exclude` | array | `[]` | ShellCheck codes to ignore, e.g. `["SC2086"]`. |
-| `gitlabComponentHelper.shellcheck.knownVariables` | array | `[]` | Variables set outside the file (project/group settings), as names or globs, e.g. `["deploy_*"]`. |
-| `gitlabComponentHelper.cacheTime` | number | `3600` | Component cache lifetime, in seconds. |
-| `gitlabComponentHelper.logLevel` | string | `ERROR` | Logging level. One of `DEBUG`, `INFO`, `WARN`, `ERROR`. |
-| `gitlabComponentHelper.autoShowOutput` | boolean | `false` | Show the output channel automatically when the log level changes. |
-| `gitlabComponentHelper.httpTimeout` | number | `10000` | HTTP request timeout, in milliseconds. |
-| `gitlabComponentHelper.retryAttempts` | number | `3` | Retry attempts for failed HTTP requests. |
-| `gitlabComponentHelper.batchSize` | number | `5` | Components processed in parallel per batch. |
-| `gitlabComponentHelper.discovery.templateRoots` | array | `["templates"]` | Directories scanned for components (up to 5). See [discovery tuning](https://github.com/eFAILution/gitlab-component-helper/blob/main/docs/discovery.md). |
-| `gitlabComponentHelper.discovery.maxDepth` | number | `1` | Subdirectory depth to recurse under each root. Range `0`–`3`. |
-| `gitlabComponentHelper.discovery.filePatterns` | array | `["*.yml", "*.yaml"]` | Filename globs for template files (filename only, no path globs). |
-| `gitlabComponentHelper.discovery.templateFileNames` | array | `["template.yml", "template.yaml"]` | Filenames recognised inside per-component subfolders. |
-| `gitlabComponentHelper.gitlabToken` | string | `""` | **Deprecated.** Stores tokens in plain text. Use **GitLab Components: Add Component Project/Group** instead. |
-
-</details>
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `gitlabComponentHelper.componentSources` | GitLab's OpenTofu, SAST and secret detection components | Projects and groups to list components from |
+| `gitlabComponentHelper.additionalFileGlobs` | `[]` | More files to treat as GitLab CI |
+| `gitlabComponentHelper.versionCheck.enabled` | `true` | Tell you when a pinned component has a newer stable version |
+| `gitlabComponentHelper.codeLens.enabled` | `true` | Show the line above each include |
+| `gitlabComponentHelper.shellcheck.enabled` | `true` | Check job scripts when ShellCheck is installed |
 
 ## Troubleshooting
 
