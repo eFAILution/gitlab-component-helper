@@ -367,7 +367,7 @@ export async function detectIncludeComponent(document: vscode.TextDocument, posi
       const pathParts = fullPath.split('/');
       componentName = pathParts.pop() || ''; // Component name is the last segment
       projectPath = pathParts.join('/'); // Project path is everything before the component name
-      gitlabInstance = baseUrlObj.hostname;
+      gitlabInstance = baseUrlObj.host;
     } else {
       // No version specified
       const url = new URL(componentUrl);
@@ -375,7 +375,7 @@ export async function detectIncludeComponent(document: vscode.TextDocument, posi
       const pathParts = fullPath.split('/');
       componentName = pathParts.pop() || ''; // Component name is the last segment
       projectPath = pathParts.join('/'); // Project path is everything before the component name
-      gitlabInstance = url.hostname;
+      gitlabInstance = url.host;
       version = undefined;
     }
 
@@ -450,7 +450,7 @@ async function fetchComponentDynamically(componentUrl: string, originalUrl?: str
       version = 'main';
     }
 
-    const gitlabInstance = url.hostname;
+    const gitlabInstance = url.host;
 
     logger.debug(`[ComponentDetector] Parsed GitLab project: ${gitlabInstance}/${projectPath}@${version}`, 'ComponentDetector');
     logger.debug(`[ComponentDetector] Looking for component named: ${componentName}`, 'ComponentDetector');
@@ -824,7 +824,7 @@ function parseAnyRemoteUrl(remoteUrl: string): { gitlabInstance: string; project
 
     if (remoteUrl.startsWith('https://')) {
       const url = new URL(remoteUrl);
-      gitlabInstance = url.hostname;
+      gitlabInstance = url.host;
       projectPath = url.pathname.substring(1).replace(/\.git$/, '');
     } else if (remoteUrl.startsWith('git@')) {
       // git@github.com:owner/repo.git

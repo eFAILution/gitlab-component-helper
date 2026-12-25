@@ -127,7 +127,7 @@ Components on a self-hosted GitLab need that host allowed, since a host named on
 npx gitlab-ci-check --server-host gitlab.example.com --token gitlab.example.com=<token>
 ```
 
-`--server-host` trusts the host and expands `$CI_SERVER_FQDN` and `$CI_SERVER_HOST` to it. A `GCH_TOKEN_GITLAB_EXAMPLE_COM` environment variable works in place of `--token`. Without the host allowed, a component on it is reported as not contacted instead of fetched. In a GitLab job, `CI_SERVER_HOST` is already set, so your own instance needs neither option.
+`--server-host` trusts the host and expands `$CI_SERVER_FQDN` and `$CI_SERVER_HOST` to it. A `GCH_TOKEN_GITLAB_EXAMPLE_COM` environment variable works in place of `--token`. Without the host allowed, a component on it is reported as not contacted instead of fetched. In a GitLab job, `CI_SERVER_HOST` is already set, so your own instance needs neither option. If your instance uses a custom port, write it in both: `gitlab.example.com:8443`. In a job, the port comes from `CI_SERVER_FQDN`.
 
 ## Files
 
