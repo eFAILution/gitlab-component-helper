@@ -108,13 +108,28 @@ export function includeLineMatches(line: string, key: string, url: string): bool
 }
 
 /**
+ * The lines of the top-level `include:`. The whole text when it has none on a line of its own (a fragment), or when it
+ * uses a YAML alias, whose entries are written elsewhere.
+ */
+function includeSection(lines: string[]): { start: number; end: number } {
+    const start = lines.findIndex((line) => /^(["']?)include\1\s*:/.test(line));
+    if (start === -1) return { start: 0, end: lines.length };
+    // List items may sit at the same column as `include:`; any other text there starts the next section.
+    const next = lines.findIndex((line, i) => i > start && /^(?!-(\s|$))[^\s#]/.test(line));
+    const end = next === -1 ? lines.length : next;
+    const usesAlias = lines.slice(start, end).some((line) => /[:\-[,]\s*\*\w/.test(line));
+    return usesAlias ? { start: 0, end: lines.length } : { start, end };
+}
+
+/**
  * The document line where the include identified by `key`+`url` makes its `occurrence`-th appearance.
  *
  * Two include entries can share an identical key+URL (e.g. the same component included twice with different inputs).
  * Matching on key+URL alone returns the first occurrence for every duplicate, collapsing them onto one line. Callers
  * that hold includes in document order pass the 1-based ordinal of the entry among its identical siblings, and this
  * returns the correspondingly-numbered matching line. Matching uses {@link includeLineMatches}, so a versioned URL
- * matches only at a token boundary, not as a prefix of a longer sibling.
+ * matches only at a token boundary, not as a prefix of a longer sibling. Comments and a job's own `trigger: include:`
+ * don't count, since neither is in the parsed top-level `include`.
  *
  * @param lines      The document split into lines (no trailing newlines).
  * @param key        The include key token to require — `'component:'` or `'local:'`, as returned by
@@ -125,9 +140,10 @@ export function includeLineMatches(line: string, key: string, url: string): bool
  * @returns The 0-based line index of the `occurrence`-th match, or `-1` when fewer than `occurrence` lines match.
  */
 export function findIncludeLine(lines: string[], key: string, url: string, occurrence = 1): number {
+    const { start, end } = includeSection(lines);
     let seen = 0;
-    for (let i = 0; i < lines.length; i++) {
-        if (includeLineMatches(lines[i], key, url)) {
+    for (let i = start; i < end; i++) {
+        if (!lines[i].trimStart().startsWith('#') && includeLineMatches(lines[i], key, url)) {
             seen++;
             if (seen === occurrence) {
                 return i;

@@ -62,9 +62,11 @@ export function validateInputValues(
     const problem = findInputValueProblem(parameter, value, written);
     if (!problem) continue;
 
-    const metadata: Omit<InvalidInputValueMetadata, 'code'> = {
+    const metadata: InvalidInputValueMetadata = {
+      code: 'invalid-input-value',
       componentName: target.name,
       componentUrl: target.url,
+      ...(include.local === undefined ? {} : { isLocalInclude: true }),
       invalidInput: parameter.name,
       reason: problem.reason,
       inputType: parameter.type,
@@ -80,7 +82,7 @@ export function validateInputValues(
       message: `'${parameter.name}' ${problem.expected}.${hint}${variables}`,
       file: pass.input.file,
       range,
-      metadata: include.local === undefined ? { code: 'invalid-input-value', ...metadata } : metadata,
+      metadata,
     });
   }
 }

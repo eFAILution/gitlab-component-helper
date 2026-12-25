@@ -25,11 +25,11 @@ export interface FileValidation {
   findings: Finding[];
 }
 
-/** Which check a finding belongs to. Local-include input findings carry metadata without a `code`. */
+/** Which check a finding belongs to. */
 export function checkOf(finding: Finding): Check {
   if (finding.code === 'outdated-component-version') return 'versions';
   if (finding.code === 'local-include-not-found') return 'local-includes';
-  return finding.metadata && !('code' in finding.metadata) ? 'local-includes' : 'inputs';
+  return finding.metadata && 'isLocalInclude' in finding.metadata ? 'local-includes' : 'inputs';
 }
 
 export interface ValidationRunner {

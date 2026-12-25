@@ -93,11 +93,10 @@ const indentOf = (lineText: string): number => lineText.length - lineText.trimSt
 const contentColumn = (lineText: string): number => /^\s*(?:-\s+)*/.exec(lineText)?.[0].length ?? 0;
 
 /**
- * The lines holding the include entry's own inputs, by the indentation of its `component:` or `local:` key. A key
- * nested in an input's value, or one in the next include, is not among them.
+ * The line of the include entry's own `inputs:` key, or -1. `keyColumn` is the column of the entry's `component:` or
+ * `local:` key.
  */
-function ownInputLines(lines: readonly string[], componentLine: number): number[] {
-  const keyColumn = contentColumn(lines[componentLine]);
+function findInputsLine(lines: readonly string[], componentLine: number, keyColumn: number): number {
   const isInEntry = (line: number) => isBlankOrComment(lines[line]) || indentOf(lines[line]) >= keyColumn;
 
   // `inputs:` may come before `component:`, so start from the entry's first line: the one with its `-`.
@@ -111,8 +110,19 @@ function ownInputLines(lines: readonly string[], componentLine: number): number[
   const isInputsKey = (line: number) => contentColumn(lines[line]) === keyColumn && /^(["']?)inputs\1\s*:/.test(lines[line].slice(keyColumn));
   while (!isInputsKey(inputsLine)) {
     inputsLine++;
-    if (inputsLine >= lines.length || !isInEntry(inputsLine)) return [];
+    if (inputsLine >= lines.length || !isInEntry(inputsLine)) return -1;
   }
+  return inputsLine;
+}
+
+/**
+ * The lines holding the include entry's own inputs. A key nested in an input's value, or one in the next include, is
+ * not among them.
+ */
+function ownInputLines(lines: readonly string[], componentLine: number): number[] {
+  const keyColumn = contentColumn(lines[componentLine]);
+  const inputsLine = findInputsLine(lines, componentLine, keyColumn);
+  if (inputsLine === -1) return [];
 
   const own: number[] = [];
   for (let line = inputsLine + 1; line < lines.length; line++) {
@@ -137,4 +147,48 @@ export function findLineForInput(
   const lines = linesOf(source);
   const componentLine = findLineForComponent(lines, includes, includeIndex);
   return ownInputLines(lines, componentLine).find((line) => inputKeyColumn(lines[line], inputName) !== -1) ?? componentLine;
+}
+
+/** Where new inputs go in an include entry. */
+export interface InputsInsertPosition {
+  line: number;
+  /** Indentation of the new inputs, or of the `inputs:` key when the entry needs one. */
+  indentation: string;
+  needsInputsSection: boolean;
+}
+
+/**
+ * Where new inputs go for the include declared on `componentLine`: after its last input, or in a new `inputs:` block.
+ * `null` when the entry isn't written one key per line (`{ local: … }`, `inputs: { … }`), where an added line would
+ * break the YAML.
+ */
+export function findInputsInsertPosition(lines: readonly string[], componentLine: number): InputsInsertPosition | null {
+  const lineText = lines[componentLine] ?? '';
+  const keyColumn = contentColumn(lineText);
+  if (!/^(["']?)(?:component|local)\1\s*:/.test(lineText.slice(keyColumn))) return null;
+
+  const inputsLine = findInputsLine(lines, componentLine, keyColumn);
+  if (inputsLine === -1) {
+    return { line: endOfBlock(lines, componentLine, keyColumn), indentation: ' '.repeat(keyColumn), needsInputsSection: true };
+  }
+  if (!/:\s*(#.*)?$/.test(lines[inputsLine].slice(keyColumn).replace(/^(["']?)inputs\1\s*/, ''))) return null;
+
+  const [firstInput] = ownInputLines(lines, componentLine);
+  // A value on the line after `inputs:`, such as `{ a: 1 }` or `*shared`.
+  if (firstInput !== undefined && /^\s*[{[*&!|>]/.test(lines[firstInput])) return null;
+  return {
+    line: endOfBlock(lines, inputsLine, keyColumn + 1),
+    indentation: ' '.repeat(firstInput === undefined ? keyColumn + 2 : indentOf(lines[firstInput])),
+    needsInputsSection: false,
+  };
+}
+
+/** The line after the last one indented by at least `minIndent`, counting from `startLine`. */
+function endOfBlock(lines: readonly string[], startLine: number, minIndent: number): number {
+  let end = startLine + 1;
+  for (let line = end; line < lines.length; line++) {
+    if (indentOf(lines[line]) >= minIndent && lines[line].trim()) end = line + 1;
+    else if (!isBlankOrComment(lines[line])) break;
+  }
+  return end;
 }

@@ -1,13 +1,13 @@
 // @mocha
 /**
- * Pins the local-include findings the validator produces for the extension-host fixtures. Messages, codes,
- * severities, ranges, and metadata are copied from what `ValidationProvider` has always published, so these tests
- * fail if the lift into `src/core/validation` changes any of them.
+ * Pins the local-include findings the validator produces for the extension-host fixtures: messages, codes, severities,
+ * ranges, and the metadata quick fixes read.
  */
 
 import * as assert from 'node:assert/strict';
 import { validateIncludes } from '../../src/core/validation/validateIncludes';
 import type { Finding } from '../../src/core/validation/findings';
+import { planFixes } from '../../src/core/validation/fixPlan';
 import { localParam, readFixture, resolveFixtureLocalInclude } from './support/fixtureIncludes';
 
 const noComponents = {
@@ -56,8 +56,10 @@ suite('validateIncludes: local includes over tests/fixtures', () => {
         file,
         range: { line: 5, startCol: 6, endCol: 17 },
         metadata: {
+          code: 'unknown-input',
           componentName: 'nx-test.yml',
           componentUrl: localPath,
+          isLocalInclude: true,
           unknownInput: 'bogus_input',
           availableInputs: ['job_name', 'runner_tag', 'job_type', 'git_depth'],
           componentInputs: NX_TEST_INPUTS,
@@ -71,8 +73,10 @@ suite('validateIncludes: local includes over tests/fixtures', () => {
         file,
         range: { line: 1, startCol: 0, endCol: 48 },
         metadata: {
+          code: 'missing-required-input',
           componentName: 'nx-test.yml',
           componentUrl: localPath,
+          isLocalInclude: true,
           missingInput: 'runner_tag',
           inputDescription: 'The runner tag the job should target (no default — required)',
           inputType: 'string',
@@ -118,13 +122,37 @@ suite('validateIncludes: local includes over tests/fixtures', () => {
       ],
     );
     assert.deepStrictEqual(findings[0].metadata, {
+      code: 'unknown-input',
       componentName: 'deploy.yml',
       componentUrl: 'duplicate-include/templates/deploy.yml',
+      isLocalInclude: true,
       unknownInput: 'target_cluster',
       availableInputs: ['job_name', 'cluster', 'region'],
       componentInputs: DEPLOY_INPUTS,
       currentInputOnly: true,
     });
+  });
+
+  test('fix all repairs a mistyped name and adds the missing input, as for a component', async () => {
+    const lines = ['include:', '  - local: /deploy.yml', '    inputs:', '      regoin: us-east-1', '  - local: /deploy.yml', '    inputs: { regoin: x, cluster: a }'];
+    const validate = (text: string) => validateIncludes({
+      text,
+      file: '/repo/.gitlab-ci.yml',
+      resolveReference: async () => ({ resolved: false, reason: { kind: 'no-context' } }),
+      components: noComponents,
+      resolveLocalInclude: async () => ({ kind: 'component', component: { name: 'deploy.yml', parameters: DEPLOY_INPUTS.slice(1) } }),
+    });
+
+    const findings = await validate(lines.join('\n'));
+    const edits = planFixes(lines, findings, { includeVersionUpdates: false });
+
+    assert.strictEqual(findings[0].message, "Unknown input 'regoin' for local include 'deploy.yml'. Did you mean 'region'?");
+    // The second include's input shares its line with others, so it is reported but never edited.
+    assert.deepStrictEqual(findings.map(({ code, range }) => `${range.line} ${code}`), ['3 unknown-input', '1 missing-required-input', '4 unknown-input']);
+    assert.deepStrictEqual(edits, [
+      { line: 4, startCol: 0, endCol: 0, newText: '      cluster: "" # The target cluster (no default — required)\n' },
+      { line: 3, startCol: 6, endCol: 12, newText: 'region' },
+    ]);
   });
 
   test('flow-inputs: a flow-style unknown input anchors to the include line, not the job below', async () => {
