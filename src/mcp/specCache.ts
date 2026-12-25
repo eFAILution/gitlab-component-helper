@@ -12,7 +12,7 @@ import type { SpecComponent } from './tools/getComponentSpec';
 
 export const SPEC_CACHE_KEY = 'mcp-spec-cache';
 /** Bump when the parser reads specs differently: tag-pinned entries are never fetched again otherwise. */
-const SPEC_CACHE_SCHEMA = 2;
+const SPEC_CACHE_SCHEMA = 3;
 /** Enough for a large monorepo's includes; the oldest entries go first past this. */
 export const MAX_SPEC_ENTRIES = 500;
 
@@ -84,6 +84,7 @@ function toParameter(value: unknown): ComponentParameter | undefined {
     type: optionalString(value.type) ?? 'string',
     ...(value.default !== undefined ? { default: value.default as ComponentParameter['default'] } : {}),
     ...(options ? { options } : {}),
+    ...(typeof value.regex === 'string' ? { regex: value.regex } : {}),
   };
 }
 

@@ -20,6 +20,8 @@ export interface ComponentVariable {
    * Entries carry their YAML types, so they compare equal to a `default` that names one of them.
    */
   options?: Array<string | number | boolean>;
+  /** The pattern a `string` value must match, from the input's `regex:`. */
+  regex?: string;
 }
 
 export interface ParsedSpec {
