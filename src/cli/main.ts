@@ -269,6 +269,19 @@ function failed(result: RunResult, failOn: FindingSeverity): boolean {
 }
 
 /**
+ * Adds the custom port to a server host that came from a GitLab job: `CI_SERVER_HOST` never has one, `CI_SERVER_FQDN`
+ * does.
+ *
+ * @param serverHost - `--server-host`, or `CI_SERVER_HOST` when the option wasn't given.
+ * @param env - The process environment.
+ * @returns `CI_SERVER_FQDN` when it names the same server as `serverHost`, otherwise `serverHost`.
+ */
+export function serverHostWithPort(serverHost: string | undefined, env: NodeJS.ProcessEnv): string | undefined {
+  const fqdn = env.CI_SERVER_FQDN;
+  return serverHost && fqdn?.replace(/:\d+$/, '') === serverHost ? fqdn : serverHost;
+}
+
+/**
  * Prints the update notice after the results and notes.
  *
  * @param update - The lookup started at the beginning of the run, if any.
@@ -283,7 +296,7 @@ async function printUpdateNotice(update: UpdateCheck | undefined): Promise<void>
  * report to `--code-quality-output-file`, and notes to stderr.
  *
  * @param patterns - The paths and globs from the command line.
- * @param opts - Parsed options.
+ * @param options - Parsed options.
  * @param checksNamed - Whether the checks came from `--checks`.
  * @param env - The process environment; token variables are removed from it.
  * @param version - The running version, to look for a newer one; without it there is no update check.
@@ -291,7 +304,8 @@ async function printUpdateNotice(update: UpdateCheck | undefined): Promise<void>
  * with `--strict` when a check couldn't run in full, else 0.
  * @throws {UsageError} For a command line that parses but can't run, such as a path that matches nothing.
  */
-export async function check(patterns: string[], opts: CliOptions, checksNamed: boolean, env: NodeJS.ProcessEnv, version?: string): Promise<number> {
+export async function check(patterns: string[], options: CliOptions, checksNamed: boolean, env: NodeJS.ProcessEnv, version?: string): Promise<number> {
+  const opts = { ...options, serverHost: serverHostWithPort(options.serverHost, env) };
   const tokenVariables = takeTokenVariables(env);
   if (!existsSync(opts.root) || !statSync(opts.root).isDirectory()) throw new UsageError(`--root ${opts.root} is not a directory`);
   if (opts.installShellcheck && !opts.shellcheckChecksum && opts.shellcheckVersion !== DEFAULT_SHELLCHECK_VERSION) {
