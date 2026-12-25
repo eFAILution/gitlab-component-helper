@@ -187,6 +187,19 @@ suite('catalog pipeline — flat template layout', () => {
     assert.strictEqual(deploy.templatePath, 'templates/deploy.yml');
   });
 
+  test('a template without a description shows its README, else the project description', async () => {
+    const plain = 'spec:\n  inputs:\n    stage:\n---\njob:\n  script: echo\n';
+    const describe = async (readme: Record<string, string>) => {
+      const http = new MockHttpClient({ [treeUrl('templates')]: [makeTemplateItem('plain.yml')], [rawUrl('templates/plain.yml')]: plain, ...readme });
+      const yamlFiles = await fetchAllTemplateFiles(http, API, PROJECT, REF);
+      const [component] = await buildCatalogComponents(http, API, PROJECT_ID, yamlFiles, REF, 5, undefined, undefined, 'From the project');
+      return component.description;
+    };
+
+    assert.strictEqual(await describe({ [rawUrl('README.md')]: 'From the README' }), 'From the README');
+    assert.strictEqual(await describe({}), 'From the project');
+  });
+
   test('a template that throws on parse is dropped, not the whole catalog', async () => {
     const http = new MockHttpClient({
       [treeUrl('templates')]: [makeTemplateItem('deploy.yml'), makeTemplateItem('broken.yml')],

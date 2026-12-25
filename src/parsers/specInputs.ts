@@ -28,8 +28,8 @@ export type SpecReadResult =
   | { kind: 'invalid'; reason: string }
   /** No document declares `spec`. */
   | { kind: 'no-spec' }
-  /** `inputs` is `null` when the spec declares no `inputs` mapping. */
-  | { kind: 'spec'; inputs: ComponentParameter[] | null };
+  /** `inputs` is `null` when the spec declares no `inputs` mapping; `description` is its `spec:description`. */
+  | { kind: 'spec'; inputs: ComponentParameter[] | null; description?: string };
 
 function isOptionList(value: unknown): value is OptionValue[] {
   return (
@@ -41,6 +41,11 @@ function isOptionList(value: unknown): value is OptionValue[] {
 function inputsOf(doc: unknown): YamlNode | undefined {
   if (!isYamlNode(doc) || !isYamlNode(doc.spec)) return undefined;
   return isYamlNode(doc.spec.inputs) ? doc.spec.inputs : undefined;
+}
+
+function descriptionOf(doc: unknown): string | undefined {
+  if (!isYamlNode(doc) || !isYamlNode(doc.spec)) return undefined;
+  return typeof doc.spec.description === 'string' ? doc.spec.description : undefined;
 }
 
 /**
@@ -112,7 +117,11 @@ export function readSpecInputs(text: string): SpecReadResult {
   const index = typedDocs.findIndex((d) => isYamlNode(d) && 'spec' in d);
   if (index === -1) return { kind: 'no-spec' };
 
+  const description = descriptionOf(typedDocs[index]);
   const typedInputs = inputsOf(typedDocs[index]);
-  if (!typedInputs) return { kind: 'spec', inputs: null };
-  return { kind: 'spec', inputs: mapInputs(typedInputs, inputsOf(literalDocs[index])) };
+  return {
+    kind: 'spec',
+    inputs: typedInputs ? mapInputs(typedInputs, inputsOf(literalDocs[index])) : null,
+    ...(description !== undefined ? { description } : {}),
+  };
 }
