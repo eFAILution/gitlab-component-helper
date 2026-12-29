@@ -233,17 +233,16 @@ git_workflow:
       file: .husky/pre-commit
       triggers: Before commit is created
       actions:
-      - Runs npm run compile (TypeScript type checking)
-      purpose: Ensure code compiles before committing
+      - Runs the pre-commit hooks on the staged files (formatting, linting, secrets), then npm run compile
+      purpose: Ensure code is clean and compiles before committing
     prepare_commit_msg:
       file: .husky/prepare-commit-msg
       triggers: Before commit message editor opens
       actions:
-      - Runs pre-commit hooks (formatting, linting)
       - Checks for TODO comments
       - Checks for release-utils ignore comments
-      - Launches commitizen for conventional commits
-      purpose: Ensure code quality and conventional commit format
+      - Launches commitizen in a terminal when the commit has no message yet
+      purpose: Help write a conventional commit message
     commit_msg:
       file: .husky/commit-msg
       triggers: After commit message is entered
@@ -251,4 +250,10 @@ git_workflow:
       - Runs commitlint to validate message format
       purpose: Enforce conventional commit message format
       format: 'type(scope): description'
+    pre_push:
+      file: .husky/pre-push
+      triggers: Before a push
+      actions:
+      - Runs npm run compile and npm test
+      purpose: Catch failing tests before they reach CI
 version: '2.0'

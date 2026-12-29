@@ -23,6 +23,8 @@ repos:
       - id: check-symlinks
         exclude: ^(docs)
       - id: check-json
+        # .vscode files are JSON with comments.
+        exclude: ^(\.vscode|tests/fixtures)/
       - id: detect-private-key
       - id: mixed-line-ending
         args: ["--fix=lf"]
@@ -31,7 +33,7 @@ repos:
       #   args: [--branch, main]
       - id: pretty-format-json
         args: [--autofix, --no-sort-keys]
-        exclude: ^(docs)
+        exclude: ^(docs|\.vscode/|tests/fixtures/)
     # renovate: datasource=github-tags depName=pre-commit/pygrep-hooks versioning=semver
   - repo: https://github.com/pre-commit/pygrep-hooks
     rev: v1.10.0  # Use the ref you want to point at
@@ -53,6 +55,8 @@ repos:
     rev: v2.4.1
     hooks:
       - id: codespell
+        # Tests misspell input names on purpose, and -w would fix them.
+        exclude: ^tests/
         args: [
           --skip=docs/public/*.*,
           --skip=package-lock.json,

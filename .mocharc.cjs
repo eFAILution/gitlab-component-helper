@@ -1,5 +1,7 @@
 'use strict';
 
+const { execFileSync } = require('node:child_process');
+
 /**
  * Mocha config for the unit-test suite.
  *
@@ -12,6 +14,13 @@
  *  - In CI (`GITHUB_ACTIONS=true`) → Mocha's built-in `xunit` reporter, writing JUnit XML to `junit.xml`.
  *  - `MOCHA_REPORTER` env var overrides both, e.g. for debugging.
  */
+
+// Git sets GIT_DIR and friends for hooks run from a worktree. Tests that make their own repos would then write to this
+// one, so drop every variable git ties to a repo.
+for (const name of execFileSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' }).trim().split('\n')) {
+  delete process.env[name];
+}
+
 const inCi = process.env.GITHUB_ACTIONS === 'true';
 const override = process.env.MOCHA_REPORTER;
 
