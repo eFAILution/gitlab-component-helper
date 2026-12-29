@@ -48,17 +48,6 @@ jobs:
           done
           echo "✅ Version confirmed: $INPUT_VERSION"
 
-      # Guardrail 3: HEAD must be a release commit
-      - name: Verify release commit
-        run: |
-          COMMIT_MSG=$(git log -1 --pretty=%s)
-          echo "HEAD commit: $COMMIT_MSG"
-          if [[ ! "$COMMIT_MSG" =~ ^chore\(release\): ]]; then
-            echo "❌ HEAD is not a release commit. Run the Release workflow first."
-            exit 1
-          fi
-          echo "✅ Release commit verified"
-
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
@@ -67,6 +56,17 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # Guardrail 3: No product change since the last version bump. Tests, docs, ci and chores may sit on top (ADR-516).
+      - name: Check for product changes since the last bump
+        id: releasable
+        run: npx tsx scripts/ci/releasableCommits.ts
+
+      - name: Verify nothing is waiting for a bump
+        if: steps.releasable.outputs.release != 'false'
+        run: |
+          echo "❌ beta has a product change that isn't in a version yet. Wait for CI's release job on beta to bump it."
+          exit 1
 
       # Guardrail 4: Full test suite
       - name: Run tests

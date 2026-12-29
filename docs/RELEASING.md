@@ -40,7 +40,7 @@ The workflow's `concurrency` group queues a second dispatch instead of racing it
 ## Pre-releases (`beta`)
 
 - **Versioning:** on every push to `beta`, the `release` job in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs `release-it --config .release-it.beta.json --ci` after the test suites pass. It commits the version bump but doesn't tag or create a GitHub Release.
-- **Publishing:** GitHub → **Actions** → **Publish Beta** → **Run workflow** on `beta`, entering the exact version (it must match `package.json`, `packages/cli/package.json` and `packages/mcp/package.json`). It checks the branch, the version, that HEAD is a `chore(release):` commit, the test suite, `npm audit --omit=dev --audit-level=high`, a gitleaks scan, and the odd minor in a `verify` job. Then `vsce publish --pre-release` runs in the protected `publish-beta` environment.
+- **Publishing:** GitHub → **Actions** → **Publish Beta** → **Run workflow** on `beta`, entering the exact version (it must match `package.json`, `packages/cli/package.json` and `packages/mcp/package.json`). It checks the branch, the version, that no `feat`, `fix`, `perf`, `revert` or breaking commit landed since the last `chore(release):` commit (test, docs, ci and chore commits on top are fine), the test suite, `npm audit --omit=dev --audit-level=high`, a gitleaks scan, and the odd minor in a `verify` job. Then `vsce publish --pre-release` runs in the protected `publish-beta` environment.
 
 ## npm (`gitlab-ci-check` CLI and `gitlab-component-helper` MCP server)
 
