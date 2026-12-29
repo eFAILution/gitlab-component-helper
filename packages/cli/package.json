@@ -1,6 +1,6 @@
 {
   "name": "gitlab-ci-check",
-  "version": "0.27.10",
+  "version": "0.27.11",
   "description": "Check GitLab CI files in CI: component inputs, local includes, component versions and job scripts (ShellCheck).",
   "license": "MIT",
   "repository": {
