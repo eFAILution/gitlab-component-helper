@@ -51,6 +51,11 @@ export function unusedInputsOf(declared: readonly ComponentParameter[], provided
   return declared.map((input) => input.name).filter((name) => !Object.prototype.hasOwnProperty.call(provided, name));
 }
 
+/** Names the include sets that aren't declared inputs. */
+export function unknownInputsOf(declared: readonly ComponentParameter[], provided: Record<string, unknown>): string[] {
+  return Object.keys(provided).filter((name) => !declared.some((input) => input.name === name));
+}
+
 /**
  * Validate a single `include: - local:` entry. Resolves the target file relative to the repository, parses its
  * `spec.inputs` block, and reports findings for unknown inputs, missing required inputs, and unresolvable file paths.
@@ -102,10 +107,8 @@ export async function validateLocalInclude(
   const componentInputs: ComponentParameter[] = component.parameters;
 
   const unusedInputs = unusedInputsOf(componentInputs, providedInputs);
-  for (const providedInput of Object.keys(providedInputs)) {
-    if (componentInputs.some(p => p.name === providedInput)) {
-      continue;
-    }
+  const unknownInputs = unknownInputsOf(componentInputs, providedInputs);
+  for (const providedInput of unknownInputs) {
     const placed = unknownInputRange(pass, includeIndex, providedInput, localPath);
     if (!placed) continue;
     const suggestion = closestInput(providedInput, unusedInputs);
@@ -118,12 +121,14 @@ export async function validateLocalInclude(
       range: placed.range,
       metadata: {
         code: 'unknown-input',
+        includeIndex,
         componentName: component.name,
         componentUrl: localPath,
         isLocalInclude: true,
         unknownInput: providedInput,
         availableInputs: componentInputs.map(p => p.name),
         unusedInputs,
+        unknownInputs,
         componentInputs,
         currentInputOnly: true,
         ...(suggestion && placed.isExact ? { suggestion } : {}),
@@ -144,6 +149,7 @@ export async function validateLocalInclude(
         range: wholeLineRange(documentLines, line),
         metadata: {
           code: 'missing-required-input',
+          includeIndex,
           componentName: component.name,
           componentUrl: localPath,
           isLocalInclude: true,

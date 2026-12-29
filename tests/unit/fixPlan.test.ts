@@ -7,6 +7,7 @@ import type { MissingRequiredInputMetadata } from '../../src/core/validation/met
 
 const missing = (name: string, type = 'string', description = 'Desc'): MissingRequiredInputMetadata => ({
   code: 'missing-required-input',
+  includeIndex: 0,
   componentName: 'deploy',
   componentUrl: 'gitlab.com/g/p/deploy@1.0.0',
   missingInput: name,
@@ -42,8 +43,8 @@ suite('fixPlan', () => {
 
   test('planFixes renames only when a suggestion exists, and skips versions for fix-all', () => {
     const items: FixableItem[] = [
-      { range: { line: 3, startCol: 6, endCol: 10 }, metadata: { code: 'unknown-input', componentName: 'deploy', componentUrl: 'u', unknownInput: 'stag', availableInputs: [], unusedInputs: [], componentInputs: [], currentInputOnly: true, suggestion: 'stage' } },
-      { range: { line: 4, startCol: 6, endCol: 9 }, metadata: { code: 'unknown-input', componentName: 'deploy', componentUrl: 'u', unknownInput: 'zzz', availableInputs: [], unusedInputs: [], componentInputs: [], currentInputOnly: true } },
+      { range: { line: 3, startCol: 6, endCol: 10 }, metadata: { code: 'unknown-input', includeIndex: 0, componentName: 'deploy', componentUrl: 'u', unknownInput: 'stag', availableInputs: [], unusedInputs: [], unknownInputs: ['stag'], componentInputs: [], currentInputOnly: true, suggestion: 'stage' } },
+      { range: { line: 4, startCol: 6, endCol: 9 }, metadata: { code: 'unknown-input', includeIndex: 0, componentName: 'deploy', componentUrl: 'u', unknownInput: 'zzz', availableInputs: [], unusedInputs: [], unknownInputs: ['zzz'], componentInputs: [], currentInputOnly: true } },
       { range: { line: 1, startCol: 40, endCol: 45 }, metadata: { code: 'outdated-component-version', componentUrl: 'u', currentVersion: '1.0.0', latestVersion: '2.0.0' } },
     ];
 
@@ -77,7 +78,7 @@ suite('fixPlan', () => {
   test('planFixes does not add a required input that a rename already supplies', () => {
     const rename: FixableItem = {
       range: { line: 3, startCol: 6, endCol: 10 },
-      metadata: { code: 'unknown-input', componentName: 'deploy', componentUrl: 'gitlab.com/g/p/deploy@1.0.0', unknownInput: 'stag', availableInputs: ['stage'], unusedInputs: ['stage'], componentInputs: [], currentInputOnly: true, suggestion: 'stage' },
+      metadata: { code: 'unknown-input', includeIndex: 0, componentName: 'deploy', componentUrl: 'gitlab.com/g/p/deploy@1.0.0', unknownInput: 'stag', availableInputs: ['stage'], unusedInputs: ['stage'], unknownInputs: ['stag'], componentInputs: [], currentInputOnly: true, suggestion: 'stage' },
     };
     const add: FixableItem = { range: { line: 1, startCol: 0, endCol: 10 }, metadata: { ...missing('stage'), providedInputs: ['stag'] } };
 

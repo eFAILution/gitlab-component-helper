@@ -6,6 +6,7 @@
 
 import * as assert from 'node:assert/strict';
 import { NetworkError } from '../../src/errors';
+import { countFixes, planFixes } from '../../src/core/validation/fixPlan';
 import { validateIncludes, type ComponentLookupPort } from '../../src/core/validation/validateIncludes';
 import type { UnresolvedReason } from '../../src/core/references';
 import type { ComponentParameter } from '../../src/types/git-component';
@@ -61,11 +62,13 @@ suite('validateIncludes: component includes', () => {
         range: { line: 4, startCol: 6, endCol: 11 },
         metadata: {
           code: 'unknown-input',
+          includeIndex: 0,
           componentName: 'deploy',
           componentUrl: 'gitlab.com/group/proj/deploy@1.0.0',
           unknownInput: 'bogus',
           availableInputs: ['stage', 'env'],
           unusedInputs: ['env'],
+          unknownInputs: ['bogus'],
           componentInputs: DEPLOY_INPUTS,
           currentInputOnly: true,
         },
@@ -78,6 +81,7 @@ suite('validateIncludes: component includes', () => {
         range: { line: 1, startCol: 0, endCol: 49 },
         metadata: {
           code: 'missing-required-input',
+          includeIndex: 0,
           componentName: 'deploy',
           componentUrl: 'gitlab.com/group/proj/deploy@1.0.0',
           missingInput: 'env',
@@ -232,6 +236,65 @@ suite('validateIncludes: component includes', () => {
     const [finding] = await validate(text);
 
     assert.equal(finding.message, "'stag' is not an input of 'deploy'.");
+  });
+
+  suite('fix all with two typos of the same input', () => {
+    const OPTIONS = { includeVersionUpdates: false };
+    const include = (...inputs: string[]) => ['  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', ...inputs.map((line) => `      ${line}`)];
+
+    /** What fix all would write, and how many findings it says it fixes. */
+    async function fixAll(...includes: string[][]) {
+      const lines = ['include:', ...includes.flat(), ''];
+      const findings = await validate(lines.join('\n'));
+      return {
+        messages: findings.map((finding) => finding.message),
+        edits: planFixes(lines, findings, OPTIONS).map(({ line, newText }) => `${line}: ${newText.trim()}`),
+        count: countFixes(lines, findings, OPTIONS),
+      };
+    }
+
+    test('renames neither, since only the author knows which value is right, but still hints at both', async () => {
+      const { messages, edits, count } = await fixAll(include('env: x', 'stages: build', 'stag: test'));
+
+      assert.deepStrictEqual(messages, [
+        "'stages' is not an input of 'deploy'. Did you mean 'stage'?",
+        "'stag' is not an input of 'deploy'. Did you mean 'stage'?",
+      ]);
+      assert.deepStrictEqual(edits, []);
+      assert.equal(count, 0);
+    });
+
+    test('adds no placeholder for a required input that both typos stand for', async () => {
+      const { edits, count } = await fixAll(include('envv: x', 'en: y'));
+
+      assert.deepStrictEqual(edits, []);
+      assert.equal(count, 0);
+    });
+
+    test('still renames the other inputs', async () => {
+      const { edits } = await fixAll(include('envv: x', 'stages: build', 'stag: test'));
+
+      assert.deepStrictEqual(edits, ['3: env']);
+    });
+
+    test('one typo in each of two includes is not a clash', async () => {
+      const { edits } = await fixAll(include('env: x', 'stages: build'), include('env: x', 'stag: test'));
+
+      assert.deepStrictEqual(edits, ['8: stage', '4: stage']);
+    });
+
+    test('counts the fixes of each include on its own', async () => {
+      const oneTypo = include('envv: c');
+      const twoTypos = include('envv: a', 'en: b');
+      const oneLine = ['  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs: { envv: d }'];
+
+      // The rename also supplies the missing `env`, so it fixes two findings. The other include gets no edit.
+      for (const includes of [[oneTypo, twoTypos], [twoTypos, oneTypo], [oneTypo, oneLine]]) {
+        const { edits, count } = await fixAll(...includes);
+        assert.equal(edits.length, 1);
+        assert.equal(count, 2);
+      }
+    });
   });
 
   test('flags a https:// component path on just the scheme, and still checks its inputs', async () => {

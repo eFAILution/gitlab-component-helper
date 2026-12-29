@@ -4,9 +4,10 @@
  */
 
 import { renderDefaultValue, renderOptionValue } from '../../providers/completionInputContext';
+import { closestInput } from './closestInputs';
 import type { FindingRange } from './findings';
 import { findInputsInsertPosition } from './includeLines';
-import type { DiagnosticMetadata, MissingRequiredInputMetadata } from './metadata';
+import type { DiagnosticMetadata, MissingRequiredInputMetadata, UnknownInputMetadata } from './metadata';
 
 /** A replacement (start != end) or an insertion (start == end) at a 0-based position. */
 export interface PlannedEdit {
@@ -68,23 +69,49 @@ export function planMissingInputsEdit(
   return { line: position.line, startCol: 0, endCol: 0, newText: `${needsLeadingNewline ? '\n' : ''}${header}${entries}` };
 }
 
-/** Whether {@link planFixes} would produce an edit for this item. */
-function isFixable(lines: readonly string[], { metadata, range }: FixableItem, options: FixPlanOptions): boolean {
-  if (metadata?.code === 'unknown-input') return Boolean(metadata.suggestion);
+/**
+ * Whether the suggested name is only suggested once in its include. When two typos stand for the same input, renaming
+ * both would repeat the key, and only the author knows which value is right.
+ */
+function isClearRename({ suggestion, unknownInput, unknownInputs, unusedInputs }: UnknownInputMetadata): boolean {
+  if (!suggestion) return false;
+  return !unknownInputs.some(other => other !== unknownInput && closestInput(other, unusedInputs) === suggestion);
+}
+
+/** The misspelled input of the same include that stands for this missing one, if there is one. */
+function typoOf(missing: MissingRequiredInputMetadata, items: readonly FixableItem[]): UnknownInputMetadata | undefined {
+  for (const { metadata } of items) {
+    if (metadata?.code !== 'unknown-input' || metadata.includeIndex !== missing.includeIndex) continue;
+    if (metadata.suggestion === missing.missingInput) return metadata;
+  }
+  return undefined;
+}
+
+/** Whether {@link planFixes} fixes this item, with an edit of its own or through the rename of a typo. */
+function isFixable(
+  lines: readonly string[],
+  { metadata, range }: FixableItem,
+  items: readonly FixableItem[],
+  options: FixPlanOptions
+): boolean {
+  if (metadata?.code === 'unknown-input') return isClearRename(metadata);
   if (metadata?.code === 'invalid-input-value') return metadata.suggestion !== undefined;
-  if (metadata?.code === 'missing-required-input') return findInputsInsertPosition(lines, range.line) !== null;
+  if (metadata?.code === 'missing-required-input') {
+    const typo = typoOf(metadata, items);
+    return typo ? isClearRename(typo) : findInputsInsertPosition(lines, range.line) !== null;
+  }
   if (metadata?.code === 'component-url-scheme') return true;
   return options.includeVersionUpdates && metadata?.code === 'outdated-component-version';
 }
 
 /** How many of the items {@link planFixes} fixes. Several missing inputs on one include are several fixes, one edit. */
 export function countFixes(lines: readonly string[], items: readonly FixableItem[], options: FixPlanOptions): number {
-  return items.filter(item => isFixable(lines, item, options)).length;
+  return items.filter(item => isFixable(lines, item, items, options)).length;
 }
 
 function renameEdit(item: FixableItem): PlannedEdit[] {
   const { metadata, range } = item;
-  if (metadata?.code !== 'unknown-input' || !metadata.suggestion) return [];
+  if (metadata?.code !== 'unknown-input' || !metadata.suggestion || !isClearRename(metadata)) return [];
   return [{ ...range, newText: metadata.suggestion }];
 }
 
@@ -106,19 +133,10 @@ function schemeEdit(item: FixableItem): PlannedEdit[] {
   return [{ ...range, newText: '' }];
 }
 
-/** Whether renaming a misspelled input of the same include already supplies this missing one. */
-function isSuppliedByRename(missing: MissingRequiredInputMetadata, items: readonly FixableItem[]): boolean {
-  return items.some(({ metadata }) =>
-    metadata?.code === 'unknown-input' &&
-    metadata.suggestion === missing.missingInput &&
-    metadata.componentUrl === missing.componentUrl &&
-    missing.providedInputs.includes(metadata.unknownInput));
-}
-
 function missingInputEdits(lines: readonly string[], items: readonly FixableItem[]): PlannedEdit[] {
   const byLine = new Map<number, MissingRequiredInputMetadata[]>();
   for (const { metadata, range } of items) {
-    if (metadata?.code !== 'missing-required-input' || isSuppliedByRename(metadata, items)) continue;
+    if (metadata?.code !== 'missing-required-input' || typoOf(metadata, items)) continue;
     byLine.set(range.line, [...(byLine.get(range.line) ?? []), metadata]);
   }
   return [...byLine].flatMap(([line, missing]) => planMissingInputsEdit(lines, line, missing) ?? []);

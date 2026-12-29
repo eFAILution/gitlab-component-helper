@@ -110,8 +110,13 @@ function suggestedEdits(finding: Finding, extra: Record<string, unknown>): Array
   const { range } = finding;
   // Only when the range covers just the input name, so replacing it renames the key and nothing else.
   if (finding.metadata && 'unknownInput' in finding.metadata && input && range.endCol - range.startCol === input.length) {
-    const intended = likelyIntendedInput(input, cleanNames(finding.metadata.unusedInputs));
-    if (intended) edits.push({ file: cleanPath(finding.file), range, newText: intended, title: `Rename input ${input} to ${intended}` });
+    const unused = cleanNames(finding.metadata.unusedInputs);
+    const intended = likelyIntendedInput(input, unused);
+    // Two inputs that look like the same one can't both be renamed to it, and only the author knows which value is right.
+    const isShared = intended !== undefined && finding.metadata.unknownInputs
+      .map(cleanName)
+      .some((other) => other !== input && likelyIntendedInput(other, unused) === intended);
+    if (intended && !isShared) edits.push({ file: cleanPath(finding.file), range, newText: intended, title: `Rename input ${input} to ${intended}` });
   }
   if (finding.metadata && 'invalidInput' in finding.metadata && finding.metadata.suggestion !== undefined) {
     const { suggestion } = finding.metadata;
