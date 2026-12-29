@@ -22,7 +22,7 @@ jobs:
     # SHA-pinned rather than tag-pinned for supply-chain safety: a tag can be moved, a commit cannot.
     # Dependabot bumps this SHA and names the tag it resolves to in the PR title, so read the version there
     # rather than trusting a hand-written one here (this comment claimed v1.11.0 through three bumps past it).
-    uses: huntridge-labs/argus/.github/workflows/reusable-security-hardening.yml@f9a157c741e622cba65e65ce68117fe19e7856c6
+    uses: huntridge-labs/argus/.github/workflows/reusable-security-hardening.yml@a425c4a6fb888fc841a6320b40fbd4b9f6458ad1
     with:
       scanners: codeql,gitleaks,osv,dependency-review
       enable_code_security: true
