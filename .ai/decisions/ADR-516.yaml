@@ -1,0 +1,31 @@
+# Decision record for issue #516. How to fill it in: AGENTS.md, "Issues, branches, and records".
+version: '2.0'
+decisions:
+  ADR-516:
+    title: "Publish Beta allows non-product commits after the version bump"
+    date: '2026-12-29'
+    status: accepted
+    context: |-
+      Issue #516. Publish Beta required HEAD to be a `chore(release):` commit. Since ADR-449, test, docs, ci and
+      chore merges to beta get no bump, so any of them landing after a bump blocked publishing until the next feat
+      or fix. #515 (tests only) blocked 0.27.11 this way.
+    decision: |-
+      The verify job runs scripts/ci/releasableCommits.ts and stops unless it reports `release=false`: no feat, fix,
+      perf, revert or breaking commit since the last `chore(release):` commit. The check on HEAD's own subject is gone.
+    rationale:
+      - The release job and the publish check now use the same rule for what counts as a product change.
+      - The step fails when the script gives no answer, so a broken check blocks the publish.
+    alternatives_considered:
+      - name: Publish from the bump commit instead of HEAD
+        rejected_because: Every job would need to resolve and check out that commit, and the protected environment is tied to the beta branch.
+      - name: Bump the version on every push again
+        rejected_because: ADR-449 stopped that because versions with no product change mean nothing to users.
+    consequences:
+      positive:
+        - A test, docs, ci or chore merge no longer blocks a beta publish.
+      negative:
+        - "The published commit can be newer than the bump, so a chore that changes the bundle ships under that version without its own changelog line."
+    references:
+      - .github/workflows/publish-beta.yml
+      - scripts/ci/releasableCommits.ts
+      - .ai/decisions/ADR-449.yaml
