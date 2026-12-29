@@ -23,10 +23,16 @@ const entryOn = (version: string, overrides: Partial<CachedComponent> = {}): Cac
 function setup(gitlab: { head: string | null; isTag?: boolean | null; inputs?: string[]; fetchError?: Error }) {
   const calls: string[] = [];
   const added: CachedComponent[] = [];
+  /** What the cache holds by the time a refetch is stored; the entry being refreshed unless a test replaces it. */
+  const cache: { components?: CachedComponent[] } = {};
   let clock = 10 * MINUTE;
   let changes = 0;
   const refresher = new BranchRefresher(
-    { addDynamicComponent: (component) => added.push(component), persistComponentState: () => undefined },
+    {
+      addDynamicComponent: (component) => added.push(component),
+      peekCache: () => ({ components: cache.components ?? [entryOn('main')], clearedAt: 0 }),
+      persistComponentState: () => undefined,
+    },
     {
       isRefATag: async () => { calls.push('tag'); return gitlab.isTag ?? (gitlab.isTag === null ? null : false); },
       resolveBranchSha: async () => { calls.push('head'); return gitlab.head; },
@@ -40,7 +46,7 @@ function setup(gitlab: { head: string | null; isTag?: boolean | null; inputs?: s
     () => clock,
   );
   refresher.onDidChangeInputs(() => { changes += 1; });
-  return { refresher, calls, added, gitlab, now: () => clock, advance: (ms: number) => { clock += ms; }, changes: () => changes };
+  return { refresher, calls, added, cache, gitlab, now: () => clock, advance: (ms: number) => { clock += ms; }, changes: () => changes };
 }
 
 suite('BranchRefresher', () => {
@@ -139,6 +145,23 @@ suite('BranchRefresher', () => {
     h.gitlab.fetchError = undefined;
     h.advance(MINUTE);
     assert.equal((await h.refresher.refresh(entry)).resolvedSha, 'def');
+  });
+
+  test('a full refresh during the check keeps its newer details, and a dropped entry stays dropped', async () => {
+    const h = setup({ head: 'def' });
+    const entry = entryOn('main', { refType: 'branch', resolvedSha: 'abc', cachedAt: 0, availableVersions: ['main'] });
+    h.cache.components = [entryOn('main', { source: 'Renamed', availableVersions: ['1.0.0', 'main'] })];
+
+    const current = await h.refresher.refresh(entry);
+    assert.equal(current.source, 'Renamed');
+    assert.deepStrictEqual(current.availableVersions, ['1.0.0', 'main']);
+    assert.equal(current.refType, 'branch');
+    assert.deepStrictEqual(h.added, [current]);
+
+    h.cache.components = [];
+    h.advance(MINUTE);
+    assert.equal((await h.refresher.refresh(entry)).description, 'new');
+    assert.equal(h.added.length, 1);
   });
 
   test('lookups at the same time share one check', async () => {

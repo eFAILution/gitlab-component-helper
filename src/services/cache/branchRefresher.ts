@@ -8,6 +8,7 @@
 import { DEFAULT_BRANCH_CACHE_TIME_SECONDS } from '../../constants/timing';
 import { Emitter } from '../../core/emitter';
 import type { CachedComponent } from '../../types/cache';
+import { findCachedComponentVersion } from '../../utils/cachedComponentLookup';
 import { Logger } from '../../utils/logger';
 import { getComponentService, type ComponentService } from '../component';
 import { getComponentCacheManager, type ComponentCacheManager } from './componentCacheManager';
@@ -15,7 +16,7 @@ import { getComponentCacheManager, type ComponentCacheManager } from './componen
 const RECHECK_AFTER_MS = DEFAULT_BRANCH_CACHE_TIME_SECONDS * 1000;
 const COMMIT_SHA = /^[0-9a-f]{40}$/;
 
-type Cache = Pick<ComponentCacheManager, 'addDynamicComponent' | 'persistComponentState'>;
+type Cache = Pick<ComponentCacheManager, 'addDynamicComponent' | 'peekCache' | 'persistComponentState'>;
 type Service = Pick<ComponentService, 'isRefATag' | 'resolveBranchSha' | 'getComponentFromUrl'>;
 
 const keyOf = (entry: CachedComponent): string =>
@@ -89,15 +90,18 @@ export class BranchRefresher {
     // An entry with no recorded commit could be from any point of the branch, so it's refetched once too.
     const fetched = await this.service.getComponentFromUrl(`https://${gitlabInstance}/${sourcePath}/${name}@${version}`);
     if (!fetched || fetched.fetchFailure) return entry;
+    // A full refresh may have replaced the entry meanwhile, or dropped it when its source was removed.
+    const cached = findCachedComponentVersion(this.cache.peekCache().components, entry);
     const current: CachedComponent = {
-      ...entry,
+      ...(cached ?? entry),
+      refType: entry.refType,
       description: fetched.description,
       parameters: fetched.parameters,
       templatePath: fetched.templatePath,
       resolvedSha: head,
       cachedAt: this.now(),
     };
-    this.cache.addDynamicComponent(current);
+    if (cached) this.cache.addDynamicComponent(current);
     if (JSON.stringify(entry.parameters) !== JSON.stringify(current.parameters)) this.inputsChanged.fire();
     return current;
   }
