@@ -89,7 +89,7 @@ export function readSources(raw: unknown): ListedSource[] {
 
 const withoutPort = (host: string): string => host.replace(/:\d+$/, '');
 
-/** Identifies one component across catalog entries, tool arguments, and include URLs (which lose the port). */
+/** Identifies one component across catalog entries, tool arguments, and include URLs, whatever port each was written with. */
 export function componentKey({ gitlabInstance, sourcePath, name }: ComponentCoordinates): string {
   return `${withoutPort(gitlabInstance)}/${sourcePath}/${name}`.toLowerCase();
 }

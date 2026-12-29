@@ -30,7 +30,7 @@ export function parseGitLabRemoteUrl(remoteUrl: string): { gitlabInstance: strin
 
     if (remoteUrl.startsWith('https://')) {
       const url = new URL(remoteUrl);
-      gitlabInstance = url.hostname;
+      gitlabInstance = url.host;
       projectPath = url.pathname.substring(1).replace(/\.git$/, '');
     } else if (remoteUrl.startsWith('git@')) {
       // git@gitlab.com:owner/repo.git

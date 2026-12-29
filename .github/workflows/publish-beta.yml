@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
 
@@ -48,25 +48,25 @@ jobs:
           done
           echo "✅ Version confirmed: $INPUT_VERSION"
 
-      # Guardrail 3: HEAD must be a release commit
-      - name: Verify release commit
-        run: |
-          COMMIT_MSG=$(git log -1 --pretty=%s)
-          echo "HEAD commit: $COMMIT_MSG"
-          if [[ ! "$COMMIT_MSG" =~ ^chore\(release\): ]]; then
-            echo "❌ HEAD is not a release commit. Run the Release workflow first."
-            exit 1
-          fi
-          echo "✅ Release commit verified"
-
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
+
+      # Guardrail 3: No product change since the last version bump. Tests, docs, ci and chores may sit on top (ADR-516).
+      - name: Check for product changes since the last bump
+        id: releasable
+        run: npx tsx scripts/ci/releasableCommits.ts
+
+      - name: Verify nothing is waiting for a bump
+        if: steps.releasable.outputs.release != 'false'
+        run: |
+          echo "❌ beta has a product change that isn't in a version yet. Wait for CI's release job on beta to bump it."
+          exit 1
 
       # Guardrail 4: Full test suite
       - name: Run tests
@@ -78,7 +78,7 @@ jobs:
 
       # Guardrail 6: Secret scanning
       - name: Scan for secrets
-        uses: gitleaks/gitleaks-action@v3
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -100,12 +100,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -120,7 +120,7 @@ jobs:
         run: npm run package && vsce package --pre-release
 
       - name: Upload VSIX artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: vsix-beta-${{ github.sha }}
           path: '*.vsix'
@@ -141,7 +141,7 @@ jobs:
           name: vsix-beta-${{ github.sha }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '22'
 
@@ -163,7 +163,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -211,7 +211,7 @@ jobs:
       # Pinned: Node 24.24.0 bundles npm 11.21.3, and npm stage needs 11.15.0 or later. No registry-url: setup-node
       # would set NODE_AUTH_TOKEN, which takes precedence over the OIDC exchange.
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '24.24.0'
 
@@ -242,7 +242,7 @@ jobs:
       # Pinned: Node 24.24.0 bundles npm 11.21.3, and npm stage needs 11.15.0 or later. No registry-url: setup-node
       # would set NODE_AUTH_TOKEN, which takes precedence over the OIDC exchange.
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '24.24.0'
 

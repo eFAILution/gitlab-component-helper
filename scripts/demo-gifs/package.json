@@ -9,5 +9,8 @@
   "dependencies": {
     "@vscode/vsce": "4.0.0",
     "playwright-core": "1.55.0"
+  },
+  "overrides": {
+    "minimatch": "^11.0.18"
   }
 }

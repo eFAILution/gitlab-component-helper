@@ -135,7 +135,7 @@ export class ComponentFetcher {
               extractedParameters = backfillParameterSpecDetail(extractedParameters, templateResult.parameters);
             }
 
-            // If the catalog omits a description, fall back to the component's README.
+            // If the catalog omits a description, fall back to the template's own, then the component's README.
             const readmeDirs = [readmeDirForTemplate(templateResult?.templatePath), ''];
             const readme =
               (await fetchReadme(
@@ -146,7 +146,7 @@ export class ComponentFetcher {
                 readmeDirs,
                 catalogFetchOptions
               )) ?? undefined;
-            const summary = catalogComponent.description?.trim() || firstParagraph(readme) || '';
+            const summary = catalogComponent.description?.trim() || templateResult?.description || firstParagraph(readme) || '';
 
             const component = {
               name: componentName,
@@ -216,7 +216,12 @@ export class ComponentFetcher {
       if (templateResult.status !== 'fulfilled' || !templateResult.value) {
         throw new NetworkError(`No template for component '${componentName}' at ref '${version}'`, { statusCode: 404 });
       }
-      const { content, parameters: extractedParams, templatePath: resolvedTemplatePath } = templateResult.value;
+      const {
+        content,
+        parameters: extractedParams,
+        description: templateDescription,
+        templatePath: resolvedTemplatePath
+      } = templateResult.value;
       templateContent = content;
       parameters = extractedParams;
       this.logger.debug(`Found component template with ${parameters.length} parameters at ${resolvedTemplatePath}`);
@@ -227,8 +232,8 @@ export class ComponentFetcher {
         (await fetchReadme(this.httpClient, apiBaseUrl, encodedProjectPath, version, readmeDirs, fetchOptions)) ??
         undefined;
 
-      // Prefer the project description; when absent, fall back to the README's first meaningful paragraph.
-      const cleanDescription = project.description?.trim() || firstParagraph(readme) || '';
+      // The template describes this component; the project may hold several. Then the README's first real paragraph.
+      const cleanDescription = templateDescription || project.description?.trim() || firstParagraph(readme) || '';
 
       // Construct the component
       const component: Component = {
@@ -277,6 +282,7 @@ export class ComponentFetcher {
   ): Promise<{
     content: string;
     parameters: ComponentVariable[];
+    description: string;
     templatePath: string;
   } | null> {
     try {
@@ -326,7 +332,12 @@ export class ComponentFetcher {
         );
       });
 
-      return { content: templateContent, parameters: parsedSpec.variables, templatePath: resolvedTemplatePath };
+      return {
+        content: templateContent,
+        parameters: parsedSpec.variables,
+        description: parsedSpec.description?.trim() ?? '',
+        templatePath: resolvedTemplatePath
+      };
     } catch (error) {
       this.logger.debug(`Could not fetch component template: ${error}`);
       return null;
@@ -423,7 +434,8 @@ export class ComponentFetcher {
         ref,
         batchSize,
         fetchOptions,
-        onReadError
+        onReadError,
+        projectInfo.description
       );
       this.logger.debug(
         `[ComponentFetcher] ${components.length} of ${yamlFiles.length} templates are valid components`

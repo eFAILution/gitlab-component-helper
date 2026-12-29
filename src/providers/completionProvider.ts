@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { createReferenceResolver, getComponentUnderCursor, resolveServerFqdn } from './componentDetector';
+import { getBranchRefresher } from '../services/cache/branchRefresher';
 import { getComponentCacheManager } from '../services/cache/componentCacheManager';
 import { provideGitLabVariableCompletions } from './gitlabVariableCompletions';
 import { buildComponentReference, parseVersionCompletionPrefix } from '../utils/componentReference';
@@ -429,6 +430,8 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
       const exactVersion = findCachedComponentVersion(components, identity);
       if (exactVersion) {
         this.logger.debug(`[CompletionProvider] Found cached ${exactVersion.name}@${exactVersion.version}`, 'CompletionProvider');
+        // Not awaited, so suggestions never wait on GitLab. A moved branch shows up in the next ones.
+        void getBranchRefresher().refresh(exactVersion);
         return exactVersion;
       }
 
@@ -472,7 +475,8 @@ export class CompletionProvider implements vscode.CompletionItemProvider {
         gitlabInstance: identity.gitlabInstance,
         version,
         url: expandedUrl,
-        templatePath: fetched.templatePath
+        templatePath: fetched.templatePath,
+        cachedAt: Date.now()
       });
       this.logger.debug(`[CompletionProvider] Fetched and cached ${fetched.name}@${version}`, 'CompletionProvider');
       return fetched;

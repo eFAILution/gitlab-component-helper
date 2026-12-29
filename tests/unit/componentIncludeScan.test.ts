@@ -8,7 +8,7 @@ const outdated = (line: number): DiagnosticFact => ({
 });
 const missing = (line: number): DiagnosticFact => ({
   range: { line, startCol: 0, endCol: 50 },
-  metadata: { code: 'missing-required-input', componentName: 'd', componentUrl: 'u', missingInput: 'env', inputDescription: '', inputType: 'string', providedInputs: [] },
+  metadata: { code: 'missing-required-input', includeIndex: 0, componentName: 'd', componentUrl: 'u', missingInput: 'env', inputDescription: '', inputType: 'string', providedInputs: [] },
 });
 
 suite('componentIncludeScan', () => {

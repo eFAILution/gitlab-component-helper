@@ -19,6 +19,10 @@ export interface GitLabCatalogVariable {
   required?: boolean;
   type?: string;
   default?: ParameterDefault;
+  /** Only on variables read from the template; the API leaves it out. */
+  options?: Array<string | number | boolean>;
+  /** Only on variables read from the template; the API leaves it out. */
+  regex?: string;
 }
 
 /**

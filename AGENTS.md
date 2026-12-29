@@ -71,15 +71,18 @@ gitlab-component-helper/
 │   │   ├── hoverProvider.ts
 │   │   ├── validationProvider.ts
 │   │   └── componentBrowserProvider.ts
+│   ├── core/               # Checks shared by the extension, MCP server and CLI
 │   ├── services/           # Business logic
-│   │   ├── componentService.ts
-│   │   └── componentCacheManager.ts
+│   │   ├── cache/
+│   │   └── component/
+│   ├── mcp/                # MCP server
+│   ├── cli/                # gitlab-ci-check
 │   ├── types/              # TypeScript types
 │   └── utils/              # Utilities
 ├── tests/                  # Test suite
-│   ├── unit/
-│   ├── integration/
-│   └── performance.test.js
+│   ├── unit/               # Mocha, plain Node
+│   ├── extension-host/     # Runs in real VS Code
+│   └── fixtures/
 └── out/                    # Compiled output
 ```
 

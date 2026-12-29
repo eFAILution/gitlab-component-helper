@@ -1,0 +1,6 @@
+include:
+  # `gitlab.test` is answered by the test, not the network. `region` exists only once the branch has moved.
+  - component: gitlab.test/group/proj/deploy@main
+    inputs:
+      stage: build
+      region: eu

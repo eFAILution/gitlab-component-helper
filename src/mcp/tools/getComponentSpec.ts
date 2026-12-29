@@ -59,6 +59,7 @@ const OUTPUT_SCHEMA: JsonSchema = {
           required: { type: 'boolean' },
           description: { type: 'string' },
           options: { type: 'array' },
+          regex: { type: 'string' },
         },
         required: ['name', 'type', 'required', 'description'],
       },
@@ -87,6 +88,7 @@ export function describeInput(parameter: ComponentParameter): Record<string, unk
     required: parameter.required,
     ...(parameter.default !== undefined ? { default: cleanDefault(parameter.default) } : {}),
     ...(options ? { options } : {}),
+    ...(parameter.regex !== undefined ? { regex: cleanText(parameter.regex) } : {}),
     description: cleanText(parameter.description),
   };
 }

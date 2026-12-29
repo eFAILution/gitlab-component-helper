@@ -62,3 +62,18 @@ suite('expandComponentUrl — braced and bare forms expand identically', () => {
     );
   });
 });
+
+suite('expandComponentUrl: an instance on a custom port', () => {
+  const context = { gitlabInstance: 'gitlab.internal:8443', projectPath: 'g/p' };
+
+  for (const [reference, expected] of [
+    ['$CI_SERVER_FQDN/g/p/c@1.0.0', 'https://gitlab.internal:8443/g/p/c@1.0.0'],
+    ['$CI_SERVER_HOST/g/p/c@1.0.0', 'https://gitlab.internal/g/p/c@1.0.0'],
+    ['$CI_SERVER_HOST:8443/g/p/c@1.0.0', 'https://gitlab.internal:8443/g/p/c@1.0.0'],
+    ['gitlab.internal:8443/$CI_PROJECT_PATH/c@1.0.0', 'https://gitlab.internal:8443/g/p/c@1.0.0'],
+  ]) {
+    test(`${reference} expands as GitLab does`, () => {
+      assert.strictEqual(expandComponentUrl(reference, context), expected);
+    });
+  }
+});

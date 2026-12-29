@@ -18,7 +18,7 @@ const PROJECT_PATH = 'my-group/my-subgroup/my-project';
 const BRANCH = 'feature/my-branch';
 const COMPONENT_URL = `https://gitlab.com/${PROJECT_PATH}/my-component@${BRANCH}`;
 const PROJECT_API_URL = `https://gitlab.com/api/v4/projects/${encodeURIComponent(PROJECT_PATH)}`;
-const TEMPLATE = ['spec:', '  inputs:', '    stage:', '      default: test', '---', 'job:', '  script: echo'].join('\n');
+const TEMPLATE = ['spec:', '  description: Deploys one service', '  inputs:', '    stage:', '      default: test', '---', 'job:', '  script: echo'].join('\n');
 
 /**
  * Serves the project and its `templates/my-component.yml` at the expected project path; the catalog and every other
@@ -29,7 +29,7 @@ function createFakeHttp(requested: string[], projectFound: boolean): HttpClient 
   const fake = {
     fetchJson: async (url: string) => {
       requested.push(url);
-      if (url === PROJECT_API_URL && projectFound) return { id: 7, name: 'my-project', default_branch: 'main' };
+      if (url === PROJECT_API_URL && projectFound) return { id: 7, name: 'my-project', description: 'All our components', default_branch: 'main' };
       throw notFound();
     },
     fetchText: async (url: string) => {
@@ -57,6 +57,7 @@ suite('ComponentFetcher.fetchComponentMetadata with a slashed version', () => {
       `template lookup should pin the full branch ref, got ${requested.join('\n')}`
     );
     assert.equal(component.name, 'my-component');
+    assert.equal(component.description, 'Deploys one service', 'the template describes the component, not the project');
     assert.equal(component.version, BRANCH);
     assert.equal(component.source, `gitlab.com/${PROJECT_PATH}`);
     assert.equal(component.templatePath, 'templates/my-component.yml');

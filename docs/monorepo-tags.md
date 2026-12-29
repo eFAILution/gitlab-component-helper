@@ -36,4 +36,4 @@ Everything else in the pattern is literal text, so other conventions work too:
 
 Leave `tagPattern` unset for ordinary single-component repos.
 
-> **Note:** the [version-check feature](../README.md#-stay-on-the-latest-version) only compares clean `X.Y.Z` refs, so components pinned to a full monorepo tag (e.g. `deploy-app@deploy-app-1.1.0`) are not currently flagged as outdated. Scoped monorepo comparison is planned.
+> **Note:** the [version-check feature](../README.md#stay-on-the-latest-version) only compares clean `X.Y.Z` refs, so components pinned to a full monorepo tag (e.g. `deploy-app@deploy-app-1.1.0`) are not currently flagged as outdated. Scoped monorepo comparison is planned.

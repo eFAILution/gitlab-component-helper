@@ -119,6 +119,40 @@ suite('HttpClient limits', function () {
     assert.ok(Date.now() - started < 1000);
   });
 
+  test('retries a host DNS cannot find once, then not again for the next requests to it', async () => {
+    installFakeRuntime({ retryAttempts: 3 });
+    const failWith = (code: string) => respondWith((request) => request.emit('error', Object.assign(new Error(code), { code })));
+    const client = new HttpClient();
+    const attemptsFor = async (url: string) => {
+      requests = [];
+      await assert.rejects(client.fetchText(url, { retryDelay: 1 }));
+      return requests.length;
+    };
+
+    failWith('ENOTFOUND');
+    assert.equal(await attemptsFor('https://gone.example/a'), 2);
+    assert.equal(await attemptsFor('https://gone.example/b'), 1);
+    assert.equal(await attemptsFor('https://other.example/a'), 2);
+
+    // A lookup that failed for now keeps its retries, once per host.
+    failWith('EAI_AGAIN');
+    assert.equal(await attemptsFor('https://flaky.example/a'), 4);
+    assert.equal(await attemptsFor('https://flaky.example/b'), 1);
+
+    // Asking again meanwhile doesn't extend the 30 seconds.
+    const realNow = Date.now;
+    const start = realNow();
+    try {
+      failWith('ENOTFOUND');
+      Date.now = () => start + 20_000;
+      assert.equal(await attemptsFor('https://gone.example/c'), 1);
+      Date.now = () => start + 40_000;
+      assert.equal(await attemptsFor('https://gone.example/d'), 2);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
   suite('fetchAllPages retries', () => {
     function answerWith(statuses: number[]): void {
       let call = 0;

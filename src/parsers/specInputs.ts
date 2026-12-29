@@ -28,8 +28,8 @@ export type SpecReadResult =
   | { kind: 'invalid'; reason: string }
   /** No document declares `spec`. */
   | { kind: 'no-spec' }
-  /** `inputs` is `null` when the spec declares no `inputs` mapping. */
-  | { kind: 'spec'; inputs: ComponentParameter[] | null };
+  /** `inputs` is `null` when the spec declares no `inputs` mapping; `description` is its `spec:description`. */
+  | { kind: 'spec'; inputs: ComponentParameter[] | null; description?: string };
 
 function isOptionList(value: unknown): value is OptionValue[] {
   return (
@@ -41,6 +41,11 @@ function isOptionList(value: unknown): value is OptionValue[] {
 function inputsOf(doc: unknown): YamlNode | undefined {
   if (!isYamlNode(doc) || !isYamlNode(doc.spec)) return undefined;
   return isYamlNode(doc.spec.inputs) ? doc.spec.inputs : undefined;
+}
+
+function descriptionOf(doc: unknown): string | undefined {
+  if (!isYamlNode(doc) || !isYamlNode(doc.spec)) return undefined;
+  return typeof doc.spec.description === 'string' ? doc.spec.description : undefined;
 }
 
 /**
@@ -63,6 +68,29 @@ function typedDefault(typed: unknown): ParameterDefault | undefined {
   return isParameterDefault(typed) ? typed : undefined;
 }
 
+/** Whether any of an input's `rules:` sets a default. GitLab then treats the input as optional, whichever rule applies. */
+function hasRuleDefault(rules: unknown): boolean {
+  return Array.isArray(rules) && rules.some((rule) => isYamlNode(rule) && 'default' in rule);
+}
+
+/**
+ * Every option an input can accept. With `rules:`, the first matching rule picks the list and a rule without one falls
+ * back to the input's own. We don't evaluate `if:`, so this joins the lists, and returns `undefined` when some case
+ * leaves the input open to any value.
+ */
+function allowedOptions(definition: YamlNode): OptionValue[] | undefined {
+  const own = isOptionList(definition.options) ? definition.options : undefined;
+  if (!Array.isArray(definition.rules)) return own;
+
+  const rules = definition.rules.filter(isYamlNode);
+  const catchAll = rules.findIndex((rule) => !('if' in rule));
+  const reachable = catchAll === -1 ? rules : rules.slice(0, catchAll + 1);
+  // A set, so rules sharing one long list add it once.
+  const lists = new Set(reachable.map((rule) => (isOptionList(rule.options) ? rule.options : own)));
+  if (catchAll === -1) lists.add(own);
+  return lists.has(undefined) ? undefined : [...new Set([...lists].flatMap((list) => list ?? []))];
+}
+
 function mapInputs(typedInputs: YamlNode, literalInputs: YamlNode | undefined): ComponentParameter[] {
   return Object.entries(typedInputs).map(([name, rawDefinition]) => {
     const definition = isYamlNode(rawDefinition) ? rawDefinition : {};
@@ -71,7 +99,7 @@ function mapInputs(typedInputs: YamlNode, literalInputs: YamlNode | undefined): 
     const hasDefault = 'default' in definition;
 
     // Options are typed like the default, so a default naming an option compares equal to it.
-    const options = type === 'string' ? literal.options : definition.options;
+    const options = allowedOptions(type === 'string' ? literal : definition);
     let defaultValue: ParameterDefault | undefined;
     if (hasDefault) {
       defaultValue = type === 'string' ? stringDefault(definition.default, literal.default) : typedDefault(definition.default);
@@ -80,17 +108,18 @@ function mapInputs(typedInputs: YamlNode, literalInputs: YamlNode | undefined): 
     return {
       name,
       description: typeof definition.description === 'string' ? definition.description : `Parameter: ${name}`,
-      required: !hasDefault,
+      required: !hasDefault && !hasRuleDefault(definition.rules),
       type,
       default: defaultValue,
-      options: isOptionList(options) ? options : undefined,
+      options,
+      ...(typeof literal.regex === 'string' ? { regex: literal.regex } : {}),
     };
   });
 }
 
 /**
- * Find the first document in `text` that declares `spec`, and read its inputs. An input with no `default:` key is
- * required, as GitLab treats it.
+ * Find the first document in `text` that declares `spec`, and read its inputs. An input with no `default:` key, on
+ * itself or on any of its `rules:`, is required, as GitLab treats it.
  *
  * @param text - YAML text holding one or more documents.
  */
@@ -112,7 +141,11 @@ export function readSpecInputs(text: string): SpecReadResult {
   const index = typedDocs.findIndex((d) => isYamlNode(d) && 'spec' in d);
   if (index === -1) return { kind: 'no-spec' };
 
+  const description = descriptionOf(typedDocs[index]);
   const typedInputs = inputsOf(typedDocs[index]);
-  if (!typedInputs) return { kind: 'spec', inputs: null };
-  return { kind: 'spec', inputs: mapInputs(typedInputs, inputsOf(literalDocs[index])) };
+  return {
+    kind: 'spec',
+    inputs: typedInputs ? mapInputs(typedInputs, inputsOf(literalDocs[index])) : null,
+    ...(description !== undefined ? { description } : {}),
+  };
 }

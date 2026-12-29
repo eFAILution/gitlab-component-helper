@@ -5,8 +5,7 @@
  * Imports the real `GitLabSpecParser` from src/. Each suite covers a distinct phase of `parse`:
  *  - `spec.inputs extraction` — pre-`---` inputs walk, ignoring post-`---` job sections.
  *  - `description extraction` — top-of-file `#` comment, with generic GitLab/CI banner comments filtered out.
- *    Replaces the legacy `description-extraction` and `fallback-behavior` tests, which asserted against a phantom
- *    `spec.description` regex that production never implemented.
+ *    `spec:description` wins over a comment.
  */
 
 import * as assert from 'node:assert/strict';
@@ -532,6 +531,50 @@ job:
   });
 });
 
+suite('GitLabSpecParser.parse — document dividers', () => {
+  const SPEC = 'spec:\n  inputs:\n    environment:\n      default: production\n';
+  const JOBS = 'deploy:\n  script: echo\n';
+  const summary = (template: string) => {
+    const { isValidComponent, variables, description } = GitLabSpecParser.parse(template);
+    return { isValidComponent, inputs: variables.map((v) => v.name), description };
+  };
+  const component = (description = '') => ({ isValidComponent: true, inputs: ['environment'], description });
+
+  for (const [name, start] of [
+    ['a divider', '---\n'],
+    ['a divider with Windows line endings', '---\r\n'],
+    ['blank lines and a divider', '\n\n---\n'],
+    ['a divider with a comment on its line', '--- # header\n'],
+    ['a %YAML line and a divider', '%YAML 1.1\n---\n'],
+    ['a byte order mark and a divider', '\uFEFF---\n'],
+  ] as const) {
+    test(`reads the spec of a file that starts with ${name}`, () => {
+      assert.deepStrictEqual(summary(`${start}${SPEC}---\n${JOBS}`), component());
+    });
+  }
+
+  test('reads a comment above or below the first divider as the description', () => {
+    const text = 'Deploys a service to an environment';
+    assert.deepStrictEqual(summary(`# ${text}\n---\n${SPEC}---\n${JOBS}`), component(text));
+    assert.deepStrictEqual(summary(`---\n# ${text}\n${SPEC}---\n${JOBS}`), component(text));
+  });
+
+  test('reads a spec that follows the first divider with no jobs after it', () => {
+    assert.deepStrictEqual(summary(`---\n${SPEC}`), component());
+  });
+
+  test('a file whose first document holds jobs is not a component', () => {
+    const none = { isValidComponent: false, inputs: [], description: '' };
+    assert.deepStrictEqual(summary(`---\n${JOBS}`), none);
+    assert.deepStrictEqual(summary(`---\n${JOBS}---\n${SPEC}`), none);
+    assert.deepStrictEqual(summary(`${JOBS}---\n${SPEC}`), none);
+  });
+
+  test('only one leading divider is skipped, as in GitLab', () => {
+    assert.deepStrictEqual(summary(`---\n---\n${SPEC}---\n${JOBS}`), { isValidComponent: false, inputs: [], description: '' });
+  });
+});
+
 suite('GitLabSpecParser.parse — description extraction', () => {
   test('extracts description from a leading `#` comment', () => {
     const template = `# Deploys a service to the target environment
@@ -589,6 +632,53 @@ spec:
     );
     assert.strictEqual(parsed.variables.length, 1);
     assert.strictEqual(parsed.variables[0].name, 'foo');
+  });
+
+  const describe = (...header: string[]): string | undefined =>
+    GitLabSpecParser.parse([...header, 'spec:', '  inputs:', '    foo:', '# not at the top', '      default: bar'].join('\n')).description;
+
+  test('keeps a comment that mentions GitLab or has "ci" inside a word', () => {
+    assert.strictEqual(describe('# Decides which services to deploy'), 'Decides which services to deploy');
+    assert.strictEqual(describe('# Publish a Helm chart to GitLab'), 'Publish a Helm chart to GitLab');
+  });
+
+  test('skips banners, tool settings and licence lines to reach the description', () => {
+    assert.strictEqual(
+      describe('# yaml-language-server: $schema=x', '# SPDX-License-Identifier: MIT', '# =====', '# GitLab CI component', '', '## Builds the image'),
+      'Builds the image',
+    );
+  });
+
+  test('skips a whole license text, but not a description that mentions a license', () => {
+    assert.strictEqual(
+      describe('# Copyright 2024 Acme', '#', '# Licensed under the Apache License, Version 2.0 (the "License");', '# you may not use this file', '#', '# Unless required by law', '', '# Builds the image'),
+      'Builds the image',
+    );
+    assert.strictEqual(describe('# MIT License', '#', '# Copyright (c) 2024'), '');
+    assert.strictEqual(describe('# Scans dependencies for license issues'), 'Scans dependencies for license issues');
+  });
+
+  test('joins a sentence that wraps onto the next line', () => {
+    assert.strictEqual(describe('# Builds the image and', '# pushes it to the registry.', '# more notes'), 'Builds the image and pushes it to the registry.');
+    assert.strictEqual(describe('# Deploys charts', '# Needs a cluster token'), 'Deploys charts');
+  });
+
+  test('skips commented-out settings, file paths and linter switches', () => {
+    assert.strictEqual(describe('# templates/deploy.yml', '# shellcheck disable=SC2086', '# include:', '#   - local: x.yml', '# Deploys charts'), 'Deploys charts');
+  });
+
+  test('takes the summary of the header format the README used to document', () => {
+    assert.strictEqual(describe('# @gch: usage: include it', '# @gitlab-component-helper: summary: Push a chart'), 'Push a chart');
+  });
+
+  test('a comment below the first line of content is not a description', () => {
+    assert.strictEqual(describe(), '');
+  });
+
+  test('`spec:description` wins over a comment', () => {
+    const parsed = GitLabSpecParser.parse('# A comment\nspec:\n  description: "Scans the image"\n  inputs:\n    foo:\n');
+
+    assert.strictEqual(parsed.description, 'Scans the image');
   });
 
   test('trims surrounding whitespace from the captured comment', () => {

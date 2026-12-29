@@ -1,6 +1,3 @@
-echo "Running .husky pre-commit-msg hook"
-pre-commit run --all-files --show-diff-on-failure
-
 # Start of TODO and release-utils ignore check
 
 # List of file extensions to check for TODOs and release-utils ignore comments
@@ -27,8 +24,7 @@ for ext in $extensions_to_check; do
   fi
 done
 
-npm run commitizen || true
-# Only launch interactive git-cz when a TTY is available (skip in CI / automated environments)
-if [ -t 0 ] && [ -t 1 ]; then
+# Ask for the message only when there isn't one yet ($2 is set for -m, merge, amend and the like) and there's a terminal
+if [ -z "$2" ] && [ -t 1 ]; then
   exec </dev/tty && npx git-cz --hook || true
 fi

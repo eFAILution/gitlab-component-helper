@@ -134,6 +134,11 @@ suite('CLI program', () => {
     assert.equal(parse([]).color, undefined);
   });
 
+  test('update check: on by default, off with --no-update-check', () => {
+    assert.equal(parse([]).updateCheck, true);
+    assert.equal(parse(['--no-update-check']).updateCheck, false);
+  });
+
   const COLOR_ENV: Array<[NodeJS.ProcessEnv, boolean | undefined]> = [
     [{}, undefined],
     [{ FORCE_COLOR: '' }, true],

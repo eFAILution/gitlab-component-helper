@@ -6,6 +6,7 @@
 
 import * as assert from 'node:assert/strict';
 import { NetworkError } from '../../src/errors';
+import { countFixes, planFixes } from '../../src/core/validation/fixPlan';
 import { validateIncludes, type ComponentLookupPort } from '../../src/core/validation/validateIncludes';
 import type { UnresolvedReason } from '../../src/core/references';
 import type { ComponentParameter } from '../../src/types/git-component';
@@ -61,10 +62,13 @@ suite('validateIncludes: component includes', () => {
         range: { line: 4, startCol: 6, endCol: 11 },
         metadata: {
           code: 'unknown-input',
+          includeIndex: 0,
           componentName: 'deploy',
           componentUrl: 'gitlab.com/group/proj/deploy@1.0.0',
           unknownInput: 'bogus',
           availableInputs: ['stage', 'env'],
+          unusedInputs: ['env'],
+          unknownInputs: ['bogus'],
           componentInputs: DEPLOY_INPUTS,
           currentInputOnly: true,
         },
@@ -77,6 +81,7 @@ suite('validateIncludes: component includes', () => {
         range: { line: 1, startCol: 0, endCol: 49 },
         metadata: {
           code: 'missing-required-input',
+          includeIndex: 0,
           componentName: 'deploy',
           componentUrl: 'gitlab.com/group/proj/deploy@1.0.0',
           missingInput: 'env',
@@ -147,11 +152,74 @@ suite('validateIncludes: component includes', () => {
     assert.equal(unresolved?.metadata && 'expandedUrl' in unresolved.metadata && unresolved.metadata.expandedUrl, 'https://gitlab.com/$X/build@1.0.0');
   });
 
-  test('skips input checks when an input key looks like mid-edit typing', async () => {
-    const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', '      ab: x', ''].join('\n');
+  test('checks every input, however short or odd its name is', async () => {
+    const names = ['os', '8080', 'format', 'stag'];
+    const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', ...names.map((name) => `      ${name}: x`), ''].join('\n');
 
-    assert.deepStrictEqual(await validate(text), []);
+    const messages = (await validate(text)).map((finding) => finding.message).sort();
+
+    assert.deepStrictEqual(messages, [
+      "'8080' is not an input of 'deploy'.",
+      "'deploy' needs input 'env' (string).",
+      "'format' is not an input of 'deploy'.",
+      "'os' is not an input of 'deploy'.",
+      "'stag' is not an input of 'deploy'. Did you mean 'stage'?",
+    ]);
   });
+
+  test('a declared two-letter input leaves the other checks on', async () => {
+    const os: ComponentParameter = { name: 'os', description: 'OS', required: false, type: 'string', default: 'linux' };
+    const findings = await validateIncludes({
+      text: ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', '      os: linux', '      stag: y', ''].join('\n'),
+      file: FILE,
+      resolveReference: resolverFor({ kind: 'no-context' }),
+      components: { findCached: async () => ({ name: 'deploy', parameters: [os, ...DEPLOY_INPUTS] }), fetch: async () => null },
+      resolveLocalInclude: async () => ({ kind: 'skipped' }),
+    });
+
+    assert.deepStrictEqual(findings.map((finding) => finding.code), ['unknown-input', 'missing-required-input']);
+  });
+
+  test('points at the short name itself, not at the same letters in another key or value', async () => {
+    const lines = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', '      macos: a', '      url: http://x', '      os: b', '      "p": y', ''];
+
+    const ranges = (await validate(lines.join('\n')))
+      .filter((finding) => finding.code === 'unknown-input')
+      .map(({ range }) => `${range.line}:${lines[range.line].slice(range.startCol, range.endCol)}`);
+
+    assert.deepStrictEqual(ranges, ['3:macos', '4:url', '5:os', '6:p']);
+  });
+
+  test('points at the input itself, not at the same key nested in another value or in the next include', async () => {
+    const lines = [
+      'include:',
+      '  - inputs:',
+      '      stage:',
+      '        - name: a',
+      '          os: nested',
+      '      # os: commented',
+      '      os: first',
+      '    component: gitlab.com/group/proj/deploy@1.0.0',
+      '  - inputs:',
+      '      os: second',
+      '    component: gitlab.com/group/proj/deploy@1.0.0',
+      'job:',
+      '  inputs:',
+      '    os: a job input',
+    ];
+
+    const reported = (await validate(lines.join('\n'))).filter((finding) => finding.code === 'unknown-input');
+
+    assert.deepStrictEqual(reported.map(({ range }) => lines[range.line].trim()), ['os: first', 'os: second']);
+  });
+
+  for (const inputs of ['st', '[stage]', '8080']) {
+    test(`skips input checks while inputs is not a mapping: ${inputs}`, async () => {
+      const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', `    inputs: ${inputs}`, ''].join('\n');
+
+      assert.deepStrictEqual(await validate(text), []);
+    });
+  }
 
   test('suggests the one clearly closest input in the message and metadata', async () => {
     const text = ['include:', '  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', '      env: x', '      stag: y', ''].join('\n');
@@ -168,6 +236,65 @@ suite('validateIncludes: component includes', () => {
     const [finding] = await validate(text);
 
     assert.equal(finding.message, "'stag' is not an input of 'deploy'.");
+  });
+
+  suite('fix all with two typos of the same input', () => {
+    const OPTIONS = { includeVersionUpdates: false };
+    const include = (...inputs: string[]) => ['  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs:', ...inputs.map((line) => `      ${line}`)];
+
+    /** What fix all would write, and how many findings it says it fixes. */
+    async function fixAll(...includes: string[][]) {
+      const lines = ['include:', ...includes.flat(), ''];
+      const findings = await validate(lines.join('\n'));
+      return {
+        messages: findings.map((finding) => finding.message),
+        edits: planFixes(lines, findings, OPTIONS).map(({ line, newText }) => `${line}: ${newText.trim()}`),
+        count: countFixes(lines, findings, OPTIONS),
+      };
+    }
+
+    test('renames neither, since only the author knows which value is right, but still hints at both', async () => {
+      const { messages, edits, count } = await fixAll(include('env: x', 'stages: build', 'stag: test'));
+
+      assert.deepStrictEqual(messages, [
+        "'stages' is not an input of 'deploy'. Did you mean 'stage'?",
+        "'stag' is not an input of 'deploy'. Did you mean 'stage'?",
+      ]);
+      assert.deepStrictEqual(edits, []);
+      assert.equal(count, 0);
+    });
+
+    test('adds no placeholder for a required input that both typos stand for', async () => {
+      const { edits, count } = await fixAll(include('envv: x', 'en: y'));
+
+      assert.deepStrictEqual(edits, []);
+      assert.equal(count, 0);
+    });
+
+    test('still renames the other inputs', async () => {
+      const { edits } = await fixAll(include('envv: x', 'stages: build', 'stag: test'));
+
+      assert.deepStrictEqual(edits, ['3: env']);
+    });
+
+    test('one typo in each of two includes is not a clash', async () => {
+      const { edits } = await fixAll(include('env: x', 'stages: build'), include('env: x', 'stag: test'));
+
+      assert.deepStrictEqual(edits, ['8: stage', '4: stage']);
+    });
+
+    test('counts the fixes of each include on its own', async () => {
+      const oneTypo = include('envv: c');
+      const twoTypos = include('envv: a', 'en: b');
+      const oneLine = ['  - component: gitlab.com/group/proj/deploy@1.0.0', '    inputs: { envv: d }'];
+
+      // The rename also supplies the missing `env`, so it fixes two findings. The other include gets no edit.
+      for (const includes of [[oneTypo, twoTypos], [twoTypos, oneTypo], [oneTypo, oneLine]]) {
+        const { edits, count } = await fixAll(...includes);
+        assert.equal(edits.length, 1);
+        assert.equal(count, 2);
+      }
+    });
   });
 
   test('flags a https:// component path on just the scheme, and still checks its inputs', async () => {

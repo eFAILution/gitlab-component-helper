@@ -6,11 +6,13 @@ import * as vscode from 'vscode';
 import { rankInputs } from '../core/validation/closestInputs';
 import { planMissingInputsEdit } from '../core/validation/fixPlan';
 import { splitDocumentLines } from '../core/validation/findings';
+import { renderOptionValue } from './completionInputContext';
 import { DIAGNOSTIC_SOURCE } from './findingToDiagnostic';
 import { ALL_FIXES, buildFixAllEdit } from './fixAllEdit';
 import { readDiagnosticMetadata } from './validationMetadata';
 import type {
   ComponentUrlSchemeMetadata,
+  InvalidInputValueMetadata,
   MissingRequiredInputMetadata,
   OutdatedComponentVersionMetadata,
   UnknownInputMetadata,
@@ -47,8 +49,7 @@ function replaceFix(
 
 /** Replacement candidates, the clear suggestion first (when there is one), then the rest closest first. */
 function rankedReplacements(metadata: UnknownInputMetadata): string[] {
-  const others = metadata.availableInputs.filter(name => name !== metadata.unknownInput);
-  const ranked = rankInputs(metadata.unknownInput, others);
+  const ranked = rankInputs(metadata.unknownInput, metadata.unusedInputs);
   return metadata.suggestion ? [metadata.suggestion, ...ranked.filter(name => name !== metadata.suggestion)] : ranked;
 }
 
@@ -58,7 +59,8 @@ function unknownInputFixes(
   metadata: UnknownInputMetadata
 ): vscode.CodeAction[] {
   const candidates = rankedReplacements(metadata);
-  if (candidates.length === 0) return [];
+  // An input that isn't on a line of its own is marked by its whole line, which must not be replaced by a name.
+  if (candidates.length === 0 || document.getText(diagnostic.range) !== metadata.unknownInput) return [];
 
   const replacements = candidates.slice(0, MAX_REPLACEMENT_SUGGESTIONS).map(name => {
     const isSuggestion = name === metadata.suggestion;
@@ -69,13 +71,13 @@ function unknownInputFixes(
   });
   if (candidates.length <= MAX_REPLACEMENT_SUGGESTIONS) return replacements;
 
-  const showAllTitle = `Show all ${metadata.availableInputs.length} available inputs for '${metadata.componentName}'`;
+  const showAllTitle = `Show all ${candidates.length} unused inputs for '${metadata.componentName}'`;
   return [...replacements, commandFix(showAllTitle, SHOW_INPUT_SUGGESTIONS_COMMAND, [{
     type: 'replace',
     documentUri: document.uri.toString(),
     range: diagnostic.range,
     unknownInput: metadata.unknownInput,
-    availableInputs: metadata.availableInputs,
+    availableInputs: metadata.unusedInputs,
     componentInputs: metadata.componentInputs,
     componentName: metadata.componentName,
   }], diagnostic)];
@@ -87,8 +89,10 @@ function missingInputFixes(
   metadata: MissingRequiredInputMetadata,
   siblings: readonly MissingRequiredInputMetadata[]
 ): vscode.CodeAction[] {
-  const add = quickFix(`Add required input '${metadata.missingInput}'`, diagnostic);
   const planned = planMissingInputsEdit(splitDocumentLines(document.getText()), diagnostic.range.start.line, [metadata]);
+  if (!planned) return [];
+
+  const add = quickFix(`Add required input '${metadata.missingInput}'`, diagnostic);
   add.edit = new vscode.WorkspaceEdit();
   add.edit.insert(document.uri, new vscode.Position(planned.line, planned.startCol), planned.newText);
   add.isPreferred = true;
@@ -111,6 +115,18 @@ function missingInputFixes(
       required: true,
     })),
   }])];
+}
+
+function invalidValueFixes(
+  document: vscode.TextDocument,
+  diagnostic: vscode.Diagnostic,
+  metadata: InvalidInputValueMetadata
+): vscode.CodeAction[] {
+  if (metadata.suggestion === undefined) return [];
+  // With a suggestion, the diagnostic range covers exactly the value.
+  const action = replaceFix(document, diagnostic, `Change to '${metadata.suggestion}'`, renderOptionValue(metadata.suggestion));
+  action.isPreferred = true;
+  return [action];
 }
 
 function outdatedVersionFix(
@@ -173,6 +189,8 @@ function fixesForDiagnostic(
       );
       return missingInputFixes(document, diagnostic, metadata, siblings);
     }
+    case 'invalid-input-value':
+      return invalidValueFixes(document, diagnostic, metadata);
     case 'outdated-component-version':
       return [outdatedVersionFix(document, diagnostic, metadata)];
     case 'component-url-scheme':

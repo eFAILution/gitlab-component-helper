@@ -19,7 +19,7 @@ const SOURCE_COUNT = readFixtureSettings()['gitlabComponentHelper.componentSourc
 /** Open the Component Browser once so every source is cached before the first take. */
 async function warmCache(page) {
   await prepareScene(page, { content: 'include:\n' });
-  await runCommand(page, 'GitLab CI: Browse Components');
+  await runCommand(page, 'GitLab Components: Browse Components');
   const list = await webviewFrame(page, '.source-group');
   await list.locator('.source-group').nth(SOURCE_COUNT - 1).waitFor({ timeout: 60000 });
 }

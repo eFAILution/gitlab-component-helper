@@ -124,6 +124,32 @@ suite('includeMatcher — findIncludeLine occurrence disambiguation', () => {
         assert.equal(findIncludeLine(lines, 'component:', 'host/g/absent@1'), -1);
     });
 
+    test("skips comments and a job's own trigger include", () => {
+        const text = [
+            `#  - component: ${url}`,
+            'job:',
+            '  trigger:',
+            '    include:',
+            `      - component: ${url}`,
+            'include:',
+            `  # - component: ${url}`,
+            `  - component: ${url}`,
+            'other:',
+            '  trigger:',
+            '    include:',
+            `      - component: ${url}`,
+        ];
+        assert.equal(findIncludeLine(text, 'component:', url), 7);
+        assert.equal(findIncludeLine(text, 'component:', url, 2), -1);
+        assert.equal(findIncludeLine(['include:', `- component: ${url}`, 'job:'], 'component:', url), 1);
+    });
+
+    test('finds an include behind a lone dash or a YAML anchor', () => {
+        assert.equal(findIncludeLine(['include:', '-', `  component: ${url}`], 'component:', url), 2);
+        assert.equal(findIncludeLine(['.inc: &inc', `  - component: ${url}`, 'include: *inc'], 'component:', url), 1);
+        assert.equal(findIncludeLine(['.e: &e', `  component: ${url}`, 'include:', '  - *e'], 'component:', url), 1);
+    });
+
     test('honours the token boundary, not a prefix match', () => {
         const collide = ['  - component: host/g/c@10', '  - component: host/g/c@1'];
         assert.equal(findIncludeLine(collide, 'component:', 'host/g/c@1', 1), 1);

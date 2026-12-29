@@ -2,7 +2,7 @@
   "name": "gitlab-component-helper",
   "displayName": "GitLab Component Helper",
   "description": "Provides intellisense for GitLab CI components",
-  "version": "0.26.0",
+  "version": "0.27.11",
   "icon": "images/icon.png",
   "engines": {
     "node": ">=22.0.0",
@@ -426,18 +426,10 @@
     "release:main": "release-it --config .release-it.json",
     "release:beta:dry": "release-it --config .release-it.beta.json --dry-run",
     "release:main:dry": "release-it --config .release-it.json --dry-run",
-    "setup:github-token": "./scripts/setup-github-token.sh",
-    "release:version-only": "node scripts/version-bump.js",
-    "release:dry": "node scripts/manual-release.js --dry-run",
-    "release:local": "./scripts/release.sh",
-    "release:local-only": "npm run release:manual",
-    "release:manual": "node scripts/manual-release.js",
-    "release:publish": "./scripts/publish-release.sh",
-    "release:complete": "./scripts/release-and-publish.sh",
     "commitizen": "commitizen init cz-conventional-changelog --save-dev --save-exact --force"
   },
   "devDependencies": {
-    "@commander-js/extra-typings": "~14.0.0",
+    "@commander-js/extra-typings": "~15.1.0",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.0.2",
     "@csstools/stylelint-formatter-github": "^3.0.0",
@@ -449,11 +441,11 @@
     "@types/node": "^26.6.12",
     "@types/vscode": "^1.120.0",
     "@types/vscode-webview": "^1.57.5",
-    "@typescript-eslint/eslint-plugin": "^8.76.0",
-    "@typescript-eslint/parser": "^8.76.0",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
     "@vscode/test-electron": "^3.1.0",
-    "commander": "~14.0.3",
-    "commitizen": "^6.1.0",
+    "commander": "~15.1.0",
+    "commitizen": "^6.1.1",
     "conventional-changelog-conventionalcommits": "^9.3.1",
     "cz-conventional-changelog": "^6.1.3",
     "cz-emoji-conventional": "^1.3.0",
@@ -462,23 +454,23 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-formatter-gha": "^2.0.1",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "husky": "^9.1.6",
     "is-ci": "^4.0.0",
-    "js-yaml": "^5.6.0",
+    "js-yaml": "^5.6.1",
     "jsonc-parser": "3.3.1",
-    "minimatch": "^11.0.18",
+    "minimatch": "^11.0.23",
     "mocha": "^12.0.3",
     "npm-run-all": "^4.1.5",
     "preact": "^11.3.0",
     "preact-render-to-string": "^6.8.4",
     "release-it": "^21.3.0",
     "semver": "^7.8.6",
-    "stylelint": "^18.2.0",
+    "stylelint": "^18.3.0",
     "stylelint-config-standard": "^41.1.0",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.76.0",
+    "typescript-eslint": "^8.77.0",
     "vscode-oniguruma": "^2.0.1",
     "vscode-textmate": "^9.4.1",
     "yaml": "^2.9.1"
@@ -489,6 +481,12 @@
   "config": {
     "commitizen": {
       "path": "./node_modules/cz-conventional-changelog"
+    }
+  },
+  "overrides": {
+    "mocha": {
+      "glob": "^14.0.6",
+      "minimatch": "$minimatch"
     }
   }
 }

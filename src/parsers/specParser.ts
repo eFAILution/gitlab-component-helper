@@ -2,6 +2,7 @@ import { Logger } from '../utils/logger';
 import { ParseError } from '../errors/types';
 import type { ParameterDefault } from '../types/git-component';
 import { readSpecInputs } from './specInputs';
+import { readTemplateDescription } from './templateDescription';
 
 const logger = Logger.getInstance();
 
@@ -20,12 +21,32 @@ export interface ComponentVariable {
    * Entries carry their YAML types, so they compare equal to a `default` that names one of them.
    */
   options?: Array<string | number | boolean>;
+  /** The pattern a `string` value must match, from the input's `regex:`. */
+  regex?: string;
 }
 
 export interface ParsedSpec {
   description?: string;
   variables: ComponentVariable[];
   isValidComponent: boolean;
+}
+
+/** Where GitLab divides a file into the spec header and the jobs. Text may follow on the same line. */
+const DOCUMENT_DIVIDER = /^---(?=\s|$)/gm;
+
+/** Whether `text` holds only blank lines, comments, and `%YAML` lines. */
+function hasNoContent(text: string): boolean {
+  return text.split(/\r\n|\r|\n/).every((line) => /^\uFEFF?\s*(?:[#%]|$)/.test(line));
+}
+
+/**
+ * The part of a template that can hold its `spec`: everything before the divider that ends the first document. As in
+ * GitLab, one divider with no content before it starts the file and ends nothing.
+ */
+function readSpecSection(content: string): string {
+  const dividers = content.matchAll(DOCUMENT_DIVIDER);
+  const first = content.slice(0, dividers.next().value?.index);
+  return hasNoContent(first) ? content.slice(0, dividers.next().value?.index) : first;
 }
 
 /**
@@ -58,29 +79,18 @@ export class GitLabSpecParser {
       let extractedDescription = '';
       let extractedVariables: ComponentVariable[] = [];
 
-      // Split content by the GitLab component spec separator '---'
-      // Everything before '---' is the spec section, everything after is the CI/CD job definitions
-      const parts = content.split(/^---\s*$/m);
-      const specSection = parts[0] || '';
+      const specSection = readSpecSection(content);
 
-      logger.debug(`${logPrefix} Found ${parts.length} sections (spec + jobs)`, 'SpecParser');
       logger.debug(`${logPrefix} Spec section length: ${specSection.length} chars`, 'SpecParser');
 
       // Check if this file has a valid spec section - required for GitLab CI/CD components
       // Files without a spec section are not components (e.g., YAML anchors/fragments)
       const hasSpecSection = specSection.match(/^spec:\s*$/m) !== null;
 
-      // Extract description from comment at top of file
-      // Note: GitLab component specs don't have spec.description field
-      const commentMatch = specSection.match(/^#\s*(.+?)$/m);
-      if (commentMatch && !commentMatch[1].toLowerCase().includes('gitlab') && !commentMatch[1].toLowerCase().includes('ci')) {
-        extractedDescription = commentMatch[1].trim();
-        logger.debug(`${logPrefix} Found comment description: ${extractedDescription}`, 'SpecParser');
-      }
-
       // Extract variables from GitLab CI/CD component spec format - ONLY from spec section
       try {
         const spec = readSpecInputs(specSection);
+        extractedDescription = readTemplateDescription(specSection, spec.kind === 'spec' ? spec.description : undefined);
         if (spec.kind === 'invalid') {
           logger.debug(`${logPrefix} Spec section is not valid YAML (${spec.reason}); no inputs extracted`, 'SpecParser');
         } else if (spec.kind === 'spec' && spec.inputs) {

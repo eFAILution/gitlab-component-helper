@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.25.9](https://github.com/eFAILution/gitlab-component-helper/compare/0.24.0...0.25.9) (2026-12-23)
+# [0.26.0](https://github.com/eFAILution/gitlab-component-helper/compare/0.24.0...0.26.0) (2026-12-23)
 
 ### Bug Fixes
 

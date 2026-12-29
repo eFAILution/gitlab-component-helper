@@ -25,7 +25,7 @@ export function registerAddProjectTokenCommand(
       let projectPath = '';
       try {
         const parsed = new URL(url);
-        gitlabInstance = parsed.hostname;
+        gitlabInstance = parsed.host;
         // Remove leading/trailing slashes and join path
         projectPath = parsed.pathname.replace(/^\/+|\/+$/g, '');
         if (!gitlabInstance || !projectPath) throw new Error('Invalid URL');

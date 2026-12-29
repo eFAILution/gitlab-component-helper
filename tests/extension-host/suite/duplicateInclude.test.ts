@@ -64,6 +64,22 @@ suite('Duplicate include line scoping', () => {
     );
   });
 
+  test('the rename quick fixes leave out inputs the include already sets', async () => {
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(FIXTURE));
+    await vscode.window.showTextDocument(doc);
+    const unknown = (await waitForDiagnostics(doc.uri)).find((d) => d.code === 'unknown-input' && /target_cluster/.test(d.message));
+    assert.ok(unknown);
+
+    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      'vscode.executeCodeActionProvider', doc.uri, unknown.range, vscode.CodeActionKind.QuickFix.value,
+    );
+    const replacements = actions.map((action) => action.title).filter((title) => title.startsWith("Replace 'target_cluster'"));
+    assert.deepStrictEqual(replacements, [
+      "Replace 'target_cluster' with 'cluster'",
+      "Replace 'target_cluster' with 'region'",
+    ]);
+  });
+
   test('missing required input on the second include is anchored to the second block', async () => {
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(FIXTURE));
     await vscode.window.showTextDocument(doc);

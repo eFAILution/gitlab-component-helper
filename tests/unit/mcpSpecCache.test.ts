@@ -37,7 +37,7 @@ const ref = (version: string): SpecIdentity => ({ gitlabInstance: 'gitlab.exampl
 const spec = (name = 'deploy'): SpecComponent => ({
   name,
   description: 'Deploys.',
-  parameters: [{ name: 'stage', description: '', required: true, type: 'string' }],
+  parameters: [{ name: 'stage', description: '', required: true, type: 'string', options: ['test'], regex: '^t' }],
 });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
