@@ -1,1 +1,2 @@
-npm run compile
+# Staged files only, so an old problem elsewhere never blocks a commit. Its last hook compiles.
+pre-commit run --show-diff-on-failure
