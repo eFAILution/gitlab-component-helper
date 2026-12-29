@@ -61,7 +61,7 @@ repos:
           --skip=docs/public/*.*,
           --skip=package-lock.json,
           --skip=**/package-lock.json,
-          --ignore-words-list=assertIn,
+          "--ignore-words-list=assertIn,positionof,couldn",
           -w
         ]
     # renovate: datasource=github-tags depName=scop/pre-commit-shfmt versioning=semver
