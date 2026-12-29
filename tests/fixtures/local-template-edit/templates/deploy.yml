@@ -1,0 +1,11 @@
+spec:
+  inputs:
+    environments:
+      type: array
+    cluster:
+      default: main
+    region:
+      default: eu
+---
+deploy:
+  script: echo deploy
