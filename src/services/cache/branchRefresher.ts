@@ -33,7 +33,7 @@ export class BranchRefresher {
   constructor(
     private readonly cache: Cache,
     private readonly service: Service,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = () => Date.now(),
   ) {}
 
   /**
