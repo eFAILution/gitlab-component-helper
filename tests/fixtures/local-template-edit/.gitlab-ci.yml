@@ -1,0 +1,7 @@
+include:
+  - local: "local-template-edit/templates/deploy.yml"
+    inputs:
+      environments:
+        - staging
+        - production
+      cluster: main
