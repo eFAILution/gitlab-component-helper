@@ -27,6 +27,19 @@ export function parseComponentRef(url: string): Required<ComponentIdentity> | nu
 }
 
 /**
+ * The cache entry for exactly the referenced component version.
+ *
+ * @param cachedComponents The cache contents.
+ * @param componentUrl     The expanded component URL.
+ * @returns The entry, or `undefined` when the URL isn't a component reference or nothing matches.
+ */
+export function findCacheEntry(cachedComponents: readonly CachedComponent[], componentUrl: string): CachedComponent | undefined {
+  const identity = parseComponentRef(componentUrl);
+  if (!identity) return undefined;
+  return cachedComponents.find(comp => comp.url === componentUrl) ?? findCachedComponentVersion(cachedComponents, identity);
+}
+
+/**
  * Find the cached entry for exactly the referenced component version.
  *
  * @param cachedComponents The cache contents.
@@ -34,14 +47,7 @@ export function parseComponentRef(url: string): Required<ComponentIdentity> | nu
  * @returns The entry as a `Component`, or `null` when the URL isn't a component reference or nothing matches.
  */
 export function findComponentInCache(cachedComponents: readonly CachedComponent[], componentUrl: string): Component | null {
-  const identity = parseComponentRef(componentUrl);
-  if (!identity) {
-    return null;
-  }
-
-  const cachedComponent =
-    cachedComponents.find(comp => comp.url === componentUrl) ??
-    findCachedComponentVersion(cachedComponents, identity);
+  const cachedComponent = findCacheEntry(cachedComponents, componentUrl);
   if (!cachedComponent) {
     return null;
   }

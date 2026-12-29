@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { getComponentService } from '../services/component';
+import { getBranchRefresher } from '../services/cache/branchRefresher';
 import { getComponentCacheManager } from '../services/cache/componentCacheManager';
 import { Component } from '../types/git-component';
 import { Logger } from '../utils/logger';
@@ -19,7 +20,7 @@ import {
     type VersionCheckInput,
 } from '../core/validation/versionFindings';
 import { publishedDiagnosticsVersions, versionSetKey } from './diagnosticsVersions';
-import { buildVersionLookup, findComponentInCache, parseComponentRef } from '../core/validation/componentLookup';
+import { buildVersionLookup, findCacheEntry, findComponentInCache, parseComponentRef } from '../core/validation/componentLookup';
 
 export class ValidationProvider implements vscode.CodeActionProvider {
     private diagnosticCollection: vscode.DiagnosticCollection;
@@ -96,6 +97,13 @@ export class ValidationProvider implements vscode.CodeActionProvider {
         context.subscriptions.push(
             getComponentService().onDidChangeToken(() => {
                 this.logger.debug('[ValidationProvider] Token changed - revalidating open documents', 'ValidationProvider');
+                this.revalidateOpenDocuments();
+            })
+        );
+
+        context.subscriptions.push(
+            getBranchRefresher().onDidChangeInputs(() => {
+                this.logger.debug('[ValidationProvider] A branch moved - revalidating open documents', 'ValidationProvider');
                 this.revalidateOpenDocuments();
             })
         );
@@ -276,7 +284,11 @@ export class ValidationProvider implements vscode.CodeActionProvider {
      */
     private async findComponentInCache(componentUrl: string): Promise<Component | null> {
         try {
-            return findComponentInCache(await this.cacheManager.getComponents(), componentUrl);
+            const components = await this.cacheManager.getComponents();
+            const entry = findCacheEntry(components, componentUrl);
+            // Not awaited, so the findings don't wait on GitLab. When a moved branch changes the inputs, onDidChangeInputs reruns them.
+            if (entry) void getBranchRefresher().refresh(entry);
+            return findComponentInCache(components, componentUrl);
         } catch (error) {
             this.logger.debug(`[ValidationProvider] Error searching cache: ${error}`, 'ValidationProvider');
             return null;
@@ -301,7 +313,8 @@ export class ValidationProvider implements vscode.CodeActionProvider {
                 gitlabInstance: component.context.gitlabInstance,
                 version: component.version || 'main',
                 url: componentUrl,
-                templatePath: component.templatePath
+                templatePath: component.templatePath,
+                cachedAt: Date.now()
             });
 
             this.logger.debug(`[ValidationProvider] Added component to cache: ${component.name}`, 'ValidationProvider');

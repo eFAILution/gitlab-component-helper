@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { getComponentService } from '../services/component';
+import { getBranchRefresher } from '../services/cache/branchRefresher';
 import { getComponentCacheManager } from '../services/cache/componentCacheManager';
 import { GitLabCatalogComponent, GitLabCatalogVariable } from '../types/gitlab-catalog';
 import { detectGitLabVariables } from '../utils/gitlabVariables';
@@ -9,9 +10,7 @@ import { Logger } from '../utils/logger';
 import { detectLocalIncludeComponent } from './localComponentResolver';
 import type { ComponentParameter } from '../types/git-component';
 import type { GitApi, GitRepository } from '../types/vscode-git';
-import type { CachedComponent, RefType } from '../types/cache';
-import { DEFAULT_BRANCH_CACHE_TIME_SECONDS } from '../constants/timing';
-import { resolveBranchFreshness, type BranchFreshnessResult } from '../utils/branchFreshness';
+import type { RefType } from '../types/cache';
 import { createReferenceResolver as createCoreReferenceResolver, type RepoContextPort } from '../core/referenceResolver';
 import { classifyRemote, parseGitLabRemoteUrl, type NonGitLabRemote } from '../core/gitRemote';
 import { detectNonGitLabRemoteViaGit } from '../adapters/node/repoContext';
@@ -44,51 +43,21 @@ async function resolveRefSha(
 /**
  * Classify a ref as a `branch` (treated as moving) or `tag` (treated as fixed by convention).
  *
- * Resolution order, cheapest/most-trusted first:
- *  1. A previously persisted verdict on the cache entry (`cachedVerdict`) — resolved once, never re-checked.
- *  2. GitLab's dedicated single-tag endpoint via the component service — definitive 200/404.
- *  3. If the API can't answer (offline, no access), default to `branch` (the safe default — at worst one extra
- *     freshness check; never serving stale data).
+ * Asks GitLab's single-tag endpoint, a definitive 200/404. If it can't answer (offline, no access), this defaults to
+ * `branch`: at worst one extra check for a moved branch, never stale data.
  *
  * @param gitlabInstance The GitLab instance hostname (e.g. `gitlab.com`).
  * @param projectPath The project path (e.g. `my-group/shared-ci`).
  * @param ref The ref being classified.
- * @param cachedVerdict A verdict already persisted on the cache entry, if any (skips the network call).
  * @returns `'branch'` or `'tag'`. Never undefined — defaults to `'branch'` when undetermined.
  */
 async function resolveRefType(
   gitlabInstance: string,
   projectPath: string,
-  ref: string,
-  cachedVerdict?: RefType
+  ref: string
 ): Promise<RefType> {
-  if (cachedVerdict) {
-    return cachedVerdict;
-  }
-
   const isTag = await getComponentService().isRefATag(gitlabInstance, projectPath, ref);
   return isTag ? 'tag' : 'branch';
-}
-
-/**
- * Resolve a cached branch entry's freshness against GitLab, mutating its `refType`/`cachedAt` in place. Thin adapter
- * binding the real service + clock to the pure {@link resolveBranchFreshness}.
- *
- * @param cachedComponent The cached entry under consideration; its `refType`/`cachedAt` may be mutated.
- * @param ref The effective ref being requested (branch name, or the cached version when none was specified).
- * @returns Whether the entry is stale, and whether persistent fields were mutated (so the caller can re-save once).
- */
-async function checkBranchFreshness(
-  cachedComponent: CachedComponent,
-  ref: string
-): Promise<BranchFreshnessResult> {
-  return resolveBranchFreshness(cachedComponent, DEFAULT_BRANCH_CACHE_TIME_SECONDS * 1000, {
-    now: () => Date.now(),
-    resolveRefType: cached =>
-      resolveRefType(cachedComponent.gitlabInstance, cachedComponent.sourcePath, ref, cached),
-    resolveHeadSha: () =>
-      resolveRefSha(cachedComponent.gitlabInstance, cachedComponent.sourcePath, ref),
-  });
 }
 
 // Update your Component interface to include the context property
@@ -201,8 +170,7 @@ export async function detectIncludeComponent(document: vscode.TextDocument, posi
     logger.debug(`[ComponentDetector] Looking for component: ${requestedName} from ${requestedGitlabInstance}/${requestedProjectPath}${requestedVersion ? `@${requestedVersion}` : ''}`, 'ComponentDetector');
 
     // Prefer a cache entry whose version matches the request exactly; otherwise fall back to any cached entry for the
-    // same component. Both go through the same freshness-checked serve/refetch path below — a branch entry is only
-    // served after checkBranchFreshness confirms the branch HEAD hasn't moved.
+    // same component. A branch entry is only served after checking that the branch hasn't moved.
     const cachedComponent =
       findCachedComponentVersion(cachedComponents, identity) ?? findAnyCachedComponentVersion(cachedComponents, identity);
 
@@ -210,45 +178,29 @@ export async function detectIncludeComponent(document: vscode.TextDocument, posi
       logger.debug(`[ComponentDetector] Found matching component in cache: ${cachedComponent.name}`, 'ComponentDetector');
       logger.debug(`[ComponentDetector] Cached version: ${cachedComponent.version}, Requested version: ${requestedVersion || 'unspecified'}`, 'ComponentDetector');
 
-      // If the requested version matches the cached version, return cached data — but for mutable branch refs first
-      // confirm the branch hasn't moved since we cached it.
       if (!requestedVersion || requestedVersion === cachedComponent.version) {
-        const effectiveRef = requestedVersion || cachedComponent.version;
-        const freshness = await checkBranchFreshness(cachedComponent, effectiveRef);
-
-        if (!freshness.stale) {
-          logger.debug(`[ComponentDetector] Version matches cache, returning cached component`, 'ComponentDetector');
-          // checkBranchFreshness may have resolved `refType` and/or stamped a new "last verified" `cachedAt`; persist
-          // once if so, so the work survives the session. No write on a plain within-TTL serve (nothing changed).
-          if (freshness.mutated) {
-            cacheManager.persistComponentState();
+        const current = await getBranchRefresher().refresh(cachedComponent);
+        return {
+          name: current.name,
+          description: current.description,
+          parameters: current.parameters,
+          version: current.version,
+          source: `${current.gitlabInstance}/${current.sourcePath}`,
+          url: componentUrl,
+          originalUrl: originalUrl,
+          gitlabInstance: current.gitlabInstance,
+          sourcePath: current.sourcePath,
+          templatePath: current.templatePath,
+          resolvedSha: current.resolvedSha,
+          context: {
+            gitlabInstance: current.gitlabInstance,
+            path: current.sourcePath
           }
-          return {
-            name: cachedComponent.name,
-            description: cachedComponent.description,
-            parameters: cachedComponent.parameters,
-            version: cachedComponent.version,
-            source: `${cachedComponent.gitlabInstance}/${cachedComponent.sourcePath}`,
-            url: componentUrl,
-            originalUrl: originalUrl,
-            gitlabInstance: cachedComponent.gitlabInstance,
-            sourcePath: cachedComponent.sourcePath,
-            templatePath: cachedComponent.templatePath,
-            resolvedSha: cachedComponent.resolvedSha,
-            context: {
-              gitlabInstance: cachedComponent.gitlabInstance,
-              path: cachedComponent.sourcePath
-            }
-          };
-        }
-
-        // Branch has moved on the remote — fall through to re-fetch fresh data.
-        logger.debug(`[ComponentDetector] Cached branch ${effectiveRef} is stale (HEAD moved), re-fetching`, 'ComponentDetector');
+        };
       }
 
-      // Reached when the requested version differs from the cached one, or when a branch ref's HEAD has moved (stale
-      // fall-through above). Fetch fresh data.
-      logger.debug(`[ComponentDetector] Cache miss/stale (cached: ${cachedComponent.version}, requested: ${requestedVersion}), attempting to fetch specific version`, 'ComponentDetector');
+      // Only another version is cached, so fetch the requested one.
+      logger.debug(`[ComponentDetector] Cache miss (cached: ${cachedComponent.version}, requested: ${requestedVersion}), attempting to fetch specific version`, 'ComponentDetector');
       logger.debug(`[ComponentDetector] Calling componentService.getComponentFromUrl with: ${componentUrl}`, 'ComponentDetector');
 
       try {

@@ -1,0 +1,31 @@
+version: '2.0'
+decisions:
+  ADR-165:
+    title: Serve cached branch components at once and recheck the branch in the background
+    status: accepted
+    date: '2026-12-28'
+    context: >-
+      A component pinned to a branch can change after it was cached. Only the Details panel compared the branch HEAD
+      with the cached commit. Hover, completion and validation served the cached copy until the next full refresh, an
+      hour by default, and entries cached by completion or validation had no commit to compare.
+    decision: >-
+      Every lookup that serves a cached entry goes through BranchRefresher. Hover, completion and validation serve the
+      cached entry and start the check without waiting. The Details panel waits for it. Validation runs again on open
+      files when a moved branch changes a component's inputs.
+    rationale:
+    - Waiting on GitLab would slow every suggestion, and would hang them when offline.
+    - One shared check per entry, at most once a minute, keeps the number of requests low.
+    - Entries with no recorded commit are refetched once, so caches saved by older versions fix themselves.
+    alternatives_considered:
+    - name: Wait for the check in completion and validation
+      rejected_because: A slow or missing network would hold up suggestions and warnings that the cache can answer.
+    - name: Shorten the cache time for branch components
+      rejected_because: It refetches every component on a timer, moved or not.
+    consequences:
+      positive:
+      - All features see a moved branch within about a minute of the next lookup.
+      negative:
+      - The first hover or suggestion after a branch moves can still show the old inputs.
+    implementation: src/services/cache/branchRefresher.ts
+    references:
+    - '#165'

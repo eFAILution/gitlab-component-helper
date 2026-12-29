@@ -1,6 +1,6 @@
 /**
  * Resolves the component under a hovered line from cached data only, so `provideHover` never waits on GitLab.
- * A miss starts a background fetch (not awaited) that warms the cache for the next hover.
+ * A miss starts a background fetch (not awaited) that warms the cache for the next hover, and so does a moved branch.
  */
 
 import * as vscode from 'vscode';
@@ -8,6 +8,7 @@ import { createReferenceResolver, detectIncludeComponent, type Component } from 
 import { detectLocalIncludeComponent } from './localComponentResolver';
 import { matchComponentValue } from '../utils/componentReference';
 import { parseComponentIdentity } from '../utils/cachedComponentLookup';
+import { getBranchRefresher } from '../services/cache/branchRefresher';
 import { getComponentCacheManager } from '../services/cache/componentCacheManager';
 import { Logger } from '../utils/logger';
 import {
@@ -65,6 +66,7 @@ export async function findHoverComponent(
     return { component: placeholderHoverComponent(identity, resolved.url) };
   }
 
+  void getBranchRefresher().refresh(hit.entry);
   if (!hit.availableVersions) {
     warmInBackground(cacheManager.fetchComponentVersions(hit.entry), 'version fetch');
   }
